@@ -85,7 +85,7 @@ function buildArena(scene, PH, renderer) {
     noise(g, 1500, .1, 1, 2, S, S); g.restore();
   }, { clamp: true });
 
-  const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: .95, metalness: 0, envMapIntensity: .55 }, o));
+  const std = (o) => { const m = new THREE.MeshStandardMaterial(Object.assign({ roughness: .95, metalness: 0, envMapIntensity: .55 }, o)); if (o.color !== undefined) m.color.convertSRGBToLinear(); return m; };   // hex colours are sRGB
   const weaveN = TL.load('textures/weave_nrm.jpg'); weaveN.anisotropy = Math.min(8, ANI);
   const MAT = {
     dirt: std(pbr('dirt', { repeat: 75, n: 1.1 })),
@@ -249,6 +249,7 @@ function buildArena(scene, PH, renderer) {
     P(boxGeo(.05, .05, .06, 1), MAT.iron, mtx(.55, 1.2, -recess + .03));
     const roofW = GW + 1.0, roofD = 1.05, ry = GH + .62;
     P(flipV(boxGeo(roofW, .08, roofD + .1, 1.2)), MAT.shingle, mtx(0, ry - Math.sin(.42) * roofD / 2, roofD / 2, .42, 0, 0));
+    PH.solidM(roofW, .08, roofD + .1, f.clone().multiply(mtx(0, ry - Math.sin(.42) * roofD / 2, roofD / 2, .42, 0, 0)), 'wood');
     P(boxGeo(roofW, .14, .08, 1), MAT.woodH, mtx(0, ry - Math.sin(.42) * roofD - .12, roofD - .08));
     for (const s of [-1, 1]) {
       P(boxGeo(.11, .11, roofD, 1), MAT.woodH, mtx(s * (roofW / 2 - .15), ry - Math.sin(.42) * roofD / 2 - .1, roofD / 2, .42, 0, 0));
@@ -295,10 +296,12 @@ function buildArena(scene, PH, renderer) {
   let bannerN = 0;
   for (const { f, L, gate, rgap, ns } of SIDES) {
     const P = (geo, mat, m, o) => put(geo, mat, f.clone().multiply(m), o);
-    const B = (a, b, w, h, mat) => {   // a beam in side-local space
+    const B = (a, b, w, h, mat, solid) => {   // a beam in side-local space
       const d = b.clone().sub(a), Ln = d.length(), mid = a.clone().add(b).multiplyScalar(.5), dir = d.normalize();
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1)), Math.atan2(dir.x, dir.z), 0, 'YXZ'));
-      P(boxGeo(w, h, Ln, 1), mat, new M4().compose(mid, q, new V3(1, 1, 1)));
+      const m4 = new M4().compose(mid, q, new V3(1, 1, 1));
+      P(boxGeo(w, h, Ln, 1), mat, m4);
+      if (solid) PH.solidM(w, h, Ln, f.clone().multiply(m4), solid);
     };
     const SOLID = (xa, xb, za, zb, y0, h, mat) => {
       const c0 = new V3(xa, 0, za).applyMatrix4(f), c1 = new V3(xb, 0, zb).applyMatrix4(f);
@@ -322,7 +325,7 @@ function buildArena(scene, PH, renderer) {
     // brackets: a joist end and a raking strut under the deck at every bay
     for (let x = -end + .5; x <= end - .45; x += BAY) {
       P(boxGeo(.16, .2, GD + .1, 1), MAT.woodH, mtx(x, WH - .1, GD / 2 - .05));
-      B(new V3(x, WH - 1.05, .03), new V3(x, WH - .22, GD - .32), .14, .14, MAT.woodH);
+      B(new V3(x, WH - 1.05, .03), new V3(x, WH - .22, GD - .32), .14, .14, MAT.woodH, 'wood');
     }
     // railing on the line PZ, corner to corner; east and west leave the shared corner posts to north and south
     const RA = -(half - PZ), RB = half - PZ, nb = Math.round((RB - RA) / BAY), bay = (RB - RA) / nb;
@@ -331,7 +334,7 @@ function buildArena(scene, PH, renderer) {
       const x = RA + i * bay, corner = i === 0 || i === nb;
       if (!inGap(x) && (ns || !corner)) {
         P(boxGeo(.13, RY, .13, 1), MAT.woodV, mtx(x, WH + .16 + RY / 2, PZ));
-        if (i % 2 === 0 || corner) { const ph = U(PZ) - .2 - WH - .16; P(boxGeo(.15, ph, .15, 1), MAT.woodV, mtx(x, WH + .16 + ph / 2, PZ)); }   // roof posts
+        if (i % 2 === 0 || corner) { const ph = U(PZ) - .2 - WH - .16; P(boxGeo(.15, ph, .15, 1), MAT.woodV, mtx(x, WH + .16 + ph / 2, PZ)); PH.solidM(.15, ph, .15, f.clone().multiply(mtx(x, WH + .16 + ph / 2, PZ)), 'wood'); }   // roof posts
       }
       if (i < nb && !(rgap && x + bay > rgap[0] && x < rgap[1])) {
         B(new V3(x + .07, WH + .25, PZ), new V3(x + bay / 2, WH + RY + .08, PZ), .05, .05, MAT.woodH);
@@ -349,7 +352,15 @@ function buildArena(scene, PH, renderer) {
     // the roof, mitred into its neighbours, with the eave beam on the posts and rafters showing under it
     const [rt, rb] = roofGeos(half);
     P(rt, MAT.shingle, new M4()); P(rb, MAT.board, new M4());
+    { // the roof is climbable: six slabs down the slope, each as wide as the mitred roof at its middle
+      const pitch = Math.atan2(RIDGE - EAVE, z1 - z0), n = 6;
+      for (let k = 0; k < n; k++) {
+        const za = z0 + (z1 - z0) * k / n, zb = z0 + (z1 - z0) * (k + 1) / n, zm = (za + zb) / 2;
+        PH.solidM(2 * (half - zm), .1, SL / n + .02, f.clone().multiply(mtx(0, U(zm) + .05, zm, pitch, 0, 0)), 'wood');
+      }
+    }
     P(boxGeo(2 * (half - PZ) + .16, .2, .16, 1), MAT.woodH, mtx(0, U(PZ) - .1, PZ));
+    PH.solidM(2 * (half - PZ) + .16, .2, .16, f.clone().multiply(mtx(0, U(PZ) - .1, PZ)), 'wood');
     for (let x = -(half - z1) + .35; x <= half - z1 - .3; x += .9) B(new V3(x, U(z1 - .12) - .09, z1 - .12), new V3(x, U(.05) - .09, .05), .09, .12, MAT.woodH);
     if (ns) for (const sx of [-1, 1]) {   // valley rafters along the mitres
       const a = new V3(sx * (half - z1 + .12), 0, z1 - .12), b = new V3(sx * (half - .05), 0, .05);
@@ -371,14 +382,14 @@ function buildArena(scene, PH, renderer) {
   /* ---------- the keep tower (north-east) and a slim turret (south-west) ---------- */
   {
     const cx = X + T + 2.0, cz = -Z - T - 2.0, S = 6, H = 14;
-    block(cx, 0, cz, S, H, S, MAT.wall, 5);
+    block(cx, 0, cz, S, H, S, MAT.wall, 5, 'stone');
     for (const [y, sx] of [[4, 1], [8.5, 1], [12, 1]]) {   // dark slit windows on the two faces you see from the yard
       put(boxGeo(.28, 1.1, .05, 1), MAT.dark, mtx(cx - S / 2 - .02, y, cz + .8, 0, Math.PI / 2, 0));
       put(boxGeo(.28, 1.1, .05, 1), MAT.dark, mtx(cx - .6 * sx, y, cz + S / 2 + .02));
     }
     // overhanging timber top storey with a band of boards, then the steep pyramid spire and its finial
     const S2 = S + .8, TH = 2.6;
-    block(cx, H, cz, S2, TH, S2, MAT.board, 2);
+    block(cx, H, cz, S2, TH, S2, MAT.board, 2, 'wood');
     for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) beam(new V3(cx + dx * (S / 2 - .1), H - 1.1, cz + dz * (S / 2 - .1)), new V3(cx + dx * (S2 / 2 - .1), H + .05, cz + dz * (S2 / 2 - .1)), .16, .16, MAT.woodH);
     put(boxGeo(1.1, .9, .06, 1), MAT.dark, mtx(cx, H + 1.4, cz + S2 / 2 + .01));
     put(boxGeo(1.1, .9, .06, 1), MAT.dark, mtx(cx - S2 / 2 - .01, H + 1.4, cz, 0, Math.PI / 2, 0));
@@ -387,10 +398,11 @@ function buildArena(scene, PH, renderer) {
     { const uv = sp.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 6, uv.getY(i) * 7); }
     sp = sp.toNonIndexed(); sp.computeVertexNormals();   // four flat faces, crisp hips
     put(sp, MAT.shingle, mtx(cx, H + TH + SPH / 2, cz));
+    PH.pyramid(cx, H + TH, cz, S2 + .6, SPH, 'wood');
     put(new THREE.CylinderGeometry(.03, .07, 2.4, 6), MAT.iron, mtx(cx, H + TH + SPH + 1.0, cz));
     put(new THREE.SphereGeometry(.13, 8, 6), MAT.iron, mtx(cx, H + TH + SPH + .25, cz));
     // a chimney on the spire's flank
-    block(cx + 1.4, H + TH + .5, cz - 1.0, .7, 2.6, .7, MAT.ashlar, 1);
+    block(cx + 1.4, H + TH + .5, cz - 1.0, .7, 2.6, .7, MAT.ashlar, 1, 'stone');
     out.chimney = new V3(cx + 1.4, H + TH + 3.2, cz - 1.0);
   }
   {
@@ -401,6 +413,7 @@ function buildArena(scene, PH, renderer) {
     const cone = new THREE.ConeGeometry(r + .35, 7, 16, 1, true);
     { const uv = cone.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 5, uv.getY(i) * 5); }
     put(cone, MAT.shingle, mtx(cx, H + 3.5, cz));
+    PH.cylinder(cx, 0, cz, r, H, 'stone'); PH.cone(cx, H, cz, r + .35, 0, 7, 'wood');
     put(new THREE.CylinderGeometry(.025, .05, 1.8, 6), MAT.iron, mtx(cx, H + 7.6, cz));
     put(boxGeo(.26, 1.0, .05, 1), MAT.dark, mtx(cx + r * .72, 8.5, cz + r * .72, 0, Math.PI / 4, 0));
   }
@@ -412,12 +425,12 @@ function buildArena(scene, PH, renderer) {
       const z = 1.2 - i * run - run / 2, y = i * rise;
       block(x0, y, z, w, rise, run, MAT.woodH, 1, 'wood');
     }
-    beam(new V3(x0 + w / 2 + .05, 0, 1.4), new V3(x0 + w / 2 + .05, WH, 1.2 - n * run), .08, .28, MAT.woodH);
+    beam(new V3(x0 + w / 2 + .05, 0, 1.4), new V3(x0 + w / 2 + .05, WH, 1.2 - n * run), .08, .28, MAT.woodH, 'wood');
     for (let i = 0; i <= 4; i++) {   // handrail posts
       const z = 1.2 - i * n * run / 4 - .1, y = i * WH / 4;
       put(boxGeo(.08, 1.0, .08, 1), MAT.woodV, mtx(x0 + w / 2 + .06, y + .5, z));
     }
-    beam(new V3(x0 + w / 2 + .06, 1.0, 1.1), new V3(x0 + w / 2 + .06, WH + 1.0, 1.1 - n * run), .07, .07, MAT.woodH);
+    beam(new V3(x0 + w / 2 + .06, 1.0, 1.1), new V3(x0 + w / 2 + .06, WH + 1.0, 1.1 - n * run), .07, .07, MAT.woodH, 'wood');
     block(x0, WH, 1.2 - n * run - .45, w, .16, .9, MAT.woodH, 1, 'wood');   // landing at the head, level with the deck
   }
 
@@ -434,8 +447,8 @@ function buildArena(scene, PH, renderer) {
     const post = (p, braces, shore, o) => {
       block(p.x, 0, p.z, POST, TOP + .12, POST, MAT.woodV, 1, 'wood');
       const cap = new THREE.ConeGeometry(POST * .72, .12, 4); cap.rotateY(Math.PI / 4); put(cap, MAT.woodV, mtx(p.x, TOP + .18, p.z));
-      for (const d of braces) beam(p.clone().addScaledVector(d, .1).setY(.52), p.clone().addScaledVector(d, .62).setY(TOP - .1), .1, .1, MAT.woodH);
-      if (shore) beam(p.clone().addScaledVector(o, .12).setY(TOP - .15), p.clone().addScaledVector(o, 1.05).setY(.02), .15, .15, MAT.woodH);
+      for (const d of braces) beam(p.clone().addScaledVector(d, .1).setY(.52), p.clone().addScaledVector(d, .62).setY(TOP - .1), .1, .1, MAT.woodH, 'wood');
+      if (shore) beam(p.clone().addScaledVector(o, .12).setY(TOP - .15), p.clone().addScaledVector(o, 1.05).setY(.02), .15, .15, MAT.woodH, 'wood');
     };
     const rails = (a, b) => {
       const L = a.distanceTo(b), mid = a.clone().add(b).multiplyScalar(.5), along = Math.abs(b.x - a.x) > .01;
@@ -468,21 +481,21 @@ function buildArena(scene, PH, renderer) {
     put(g, MAT.woodV, mtx(x, .43, z, 0, yaw, 0));
     for (const y of [.12, .74]) put(new THREE.TorusGeometry(.315, .015, 4, 20).rotateX(Math.PI / 2), MAT.iron, mtx(x, y, z));
     for (const y of [.33, .53]) put(new THREE.TorusGeometry(.34, .015, 4, 20).rotateX(Math.PI / 2), MAT.iron, mtx(x, y, z));
-    PH.solid(x, 0, z, .62, .86, .62, 'wood');
+    PH.cylinder(x, 0, z, .33, .86, 'wood');
   }
   barrel(-1.7, Z - 1.1, 0); barrel(-2.45, Z - .95, 1); barrel(-2.05, Z - 1.7, 2);
   barrel(X - 1.0, -Z + 1.1, 0); barrel(X - 1.05, -Z + 1.85, .5);
   {   // a weapon rack against the south wall: two trestles, a cross bar, staves leaning on it
     const x0 = -5, z0 = -Z + .95;
-    for (const s of [-1, 1]) { beam(new V3(x0 + s * 1.1, 0, z0 - .35), new V3(x0 + s * 1.1, 1.25, z0), .08, .08, MAT.woodH); beam(new V3(x0 + s * 1.1, 0, z0 + .35), new V3(x0 + s * 1.1, 1.25, z0), .08, .08, MAT.woodH); }
+    for (const s of [-1, 1]) { beam(new V3(x0 + s * 1.1, 0, z0 - .35), new V3(x0 + s * 1.1, 1.25, z0), .08, .08, MAT.woodH, 'wood'); beam(new V3(x0 + s * 1.1, 0, z0 + .35), new V3(x0 + s * 1.1, 1.25, z0), .08, .08, MAT.woodH, 'wood'); }
     beam(new V3(x0 - 1.25, 1.2, z0), new V3(x0 + 1.25, 1.2, z0), .08, .08, MAT.woodH);
-    for (let i = 0; i < 7; i++) beam(new V3(x0 - .9 + i * .3, 0, z0 + .45), new V3(x0 - .9 + i * .3 + rnd(-.05, .05), 1.85, z0 - .12), .045, .045, MAT.woodH);
-    PH.solid(x0, 0, z0, 2.4, 1.25, .8, 'wood');
+    for (let i = 0; i < 7; i++) beam(new V3(x0 - .9 + i * .3, 0, z0 + .45), new V3(x0 - .9 + i * .3 + rnd(-.05, .05), 1.85, z0 - .12), .045, .045, MAT.woodH, 'wood');
+    PH.solidM(2.5, .08, .08, mtx(x0, 1.2, z0), 'wood');
   }
   {   // a trestle bench outside the fence
     const x0 = 4, z0 = -FZ - 2.2;
     block(x0, .44, z0, 2.4, .07, .34, MAT.woodH, 1, 'wood');
-    for (const s of [-1, 1]) for (const t of [-1, 1]) beam(new V3(x0 + s * .95, 0, z0 + t * .2), new V3(x0 + s * .95, .45, z0), .06, .06, MAT.woodH);
+    for (const s of [-1, 1]) for (const t of [-1, 1]) beam(new V3(x0 + s * .95, 0, z0 + t * .2), new V3(x0 + s * .95, .45, z0), .06, .06, MAT.woodH, 'wood');
   }
 
   /* ---------- weeds and gravel: along the walls, round the posts, a few in the pit ---------- */

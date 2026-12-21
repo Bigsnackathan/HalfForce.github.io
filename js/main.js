@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.2.0';
+  const VERSION = '0.3.0';
   const TEST = location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -48,7 +48,7 @@
   }
 
   /* ---------- the player ---------- */
-  const EYE = 1.68, R = .26, H = 1.8, WALK = 2.6, RUN = 5.2, G = 9.8;
+  const EYE = .92, R = .26, H = 1.05, WALK = 2.6, RUN = 5.2, G = 9.8;   // a monkey: eyes under a metre up
   const P = { pos: new V3(0, 0, -2.5), yaw: Math.PI, pitch: 0, vy: 0, onGround: true };   // facing the gate
   function settle(p) { const g = world.groundAt(p.x, p.z, p.y, R); return g; }
 
@@ -111,64 +111,95 @@
     else { p.y = g.y; P.vy = 0; P.onGround = true; }   // steps up (or down a little) snap
   }
 
-  /* ---------- VR: smooth walk on the left stick, snap turn on the right, hands that grip ---------- */
-  const hands = [0, 1].map(i => {
+  /* ---------- the player's body: the monkey (see avatar.js), seen in mirrors, in third person, and your own arms in VR ---------- */
+  const avatar = makeAvatar(scene, renderer);
+  sun.shadow.camera.layers.enable(avatar.HEAD_LAYER);        // your head still casts its shadow
+  const ape = makeGorilla(world);
+  let third = false;                                         // desktop: V toggles a third-person view of yourself
+  addEventListener('keydown', e => { if (e.code === 'KeyV' && started) { third = !third; camera.layers[third ? 'enable' : 'disable'](avatar.HEAD_LAYER); } });
+
+  /* ---------- VR: Gorilla Tag movement. No sticks: push, pull and swing on the world with your hands ---------- */
+  const ctrl = [0, 1].map(i => {
     const grip = renderer.xr.getControllerGrip(i); rig.add(grip);
-    const hand = makeHand(); grip.add(hand.g);
-    const h = { grip, hand, side: null, gp: null };
-    grip.addEventListener('connected', e => { h.side = e.data.handedness; h.gp = e.data.gamepad; hand.g.scale.x = h.side === 'left' ? -1 : 1; });
-    grip.addEventListener('disconnected', () => { h.gp = null; });
-    return h;
+    const c = { grip, side: null, gp: null };
+    grip.addEventListener('connected', e => { c.side = e.data.handedness; c.gp = e.data.gamepad; });
+    grip.addEventListener('disconnected', () => { c.gp = null; c.side = null; });
+    return c;
   });
-  function makeHand() {
-    const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x8a6a4c, roughness: .8 });   // leather glove
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(.075, .028, .09), m); palm.position.set(0, -.01, .03); g.add(palm);
-    const fingers = [];
-    for (let k = 0; k < 4; k++) {
-      const f = new THREE.Group(); f.position.set(-.028 + k * .019, -.01, -.015); g.add(f);
-      const a = new THREE.Mesh(new THREE.BoxGeometry(.017, .02, .045), m); a.position.z = -.022; f.add(a);
-      const j = new THREE.Group(); j.position.z = -.045; f.add(j);
-      const b = new THREE.Mesh(new THREE.BoxGeometry(.016, .018, .035), m); b.position.z = -.017; j.add(b);
-      fingers.push([f, j]);
-    }
-    const th = new THREE.Group(); th.position.set(.04, -.012, .03); th.rotation.y = -.7; g.add(th);
-    const tm = new THREE.Mesh(new THREE.BoxGeometry(.02, .02, .05), m); tm.position.z = -.025; th.add(tm);
-    g.rotation.x = -.5;
-    g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-    return { g, fingers, th, curl: 0 };
-  }
+  const bySide = sd => ctrl.find(c => c.side === sd && c.gp);
+  const PALM = new V3(0, -.005, .02);                        // grip origin to the middle of the palm
+  const head = new V3(), hq = new THREE.Quaternion(), fixQ = [new THREE.Quaternion().setFromAxisAngle(new V3(0, 0, 1), Math.PI / 2), new THREE.Quaternion().setFromAxisAngle(new V3(0, 0, 1), -Math.PI / 2)];
   let snapReady = true;
-  const head = new V3(), hp = new V3(), fw = new V3();
+  const SPAWN = new V3(0, 0, -2.2);
   function moveVR(dt) {
-    let mx = 0, my = 0, turn = 0, run = false, jumpBtn = false;
-    for (const h of hands) {
-      const gp = h.gp; if (!gp) continue;
-      const ax = gp.axes.length >= 4 ? [gp.axes[2], gp.axes[3]] : [gp.axes[0] || 0, gp.axes[1] || 0];
-      if (h.side === 'left') { mx = ax[0]; my = ax[1]; run = gp.buttons[3] && gp.buttons[3].pressed; }
-      else { turn = ax[0]; jumpBtn = gp.buttons[4] && gp.buttons[4].pressed; }
-      const sq = gp.buttons[1] ? gp.buttons[1].value : 0, tr = gp.buttons[0] ? gp.buttons[0].value : 0;
-      const c = h.hand.curl += (Math.max(sq, tr * .6) - h.hand.curl) * Math.min(1, dt * 18);
-      h.hand.fingers.forEach(([f, j], k) => { f.rotation.x = -c * 1.3 * (k === 0 ? tr * .5 + sq * .5 + .2 : 1); j.rotation.x = -c * 1.4; });
-      h.hand.th.rotation.x = -c * .6;
-    }
-    if (jumpBtn) jump();
-    // snap turn about the head
+    const L = bySide('left'), Rr = bySide('right');
+    // snap turn on the right stick (about the head, so you don't swing round)
+    const turn = Rr && Rr.gp.axes.length >= 4 ? Rr.gp.axes[2] : 0;
     if (Math.abs(turn) > .7 && snapReady) {
       snapReady = false; camera.getWorldPosition(head);
       const a = -Math.sign(turn) * Math.PI / 6;
-      rig.position.sub(head).applyAxisAngle(new V3(0, 1, 0), a).add(head); rig.rotation.y += a;
+      rig.position.sub(head).applyAxisAngle(new V3(0, 1, 0), a).add(head); rig.rotation.y += a; rig.updateMatrixWorld(true);
     } else if (Math.abs(turn) < .3) snapReady = true;
-    // walk where the head faces
-    camera.getWorldDirection(fw); fw.y = 0; fw.normalize();
-    const rt = new V3(-fw.z, 0, fw.x), sp = run ? RUN * .8 : WALK;
-    const dz = Math.abs(my) > .15 ? -my : 0, dx = Math.abs(mx) > .15 ? mx : 0;
-    rig.position.addScaledVector(fw, dz * sp * dt).addScaledVector(rt, dx * sp * dt);
-    // the body follows the head: collide the spot under the head and move the whole rig by the correction
+    rig.updateMatrixWorld(true);
+    const palm = c => c ? PALM.clone().applyMatrix4(c.grip.matrixWorld) : null;
+    const events = ape.update(dt, rig, out => { rig.updateMatrixWorld(true); return camera.getWorldPosition(out); }, [palm(L), palm(Rr)]);
+    rig.updateMatrixWorld(true);
+    for (const ev of events) { contactFX(ev, [L, Rr][ev.hand]); }
+    // fell off the world? back to the yard
     camera.getWorldPosition(head);
-    hp.set(head.x, rig.position.y, head.z);
-    const before = hp.clone();
-    physics(hp, dt);
-    rig.position.x += hp.x - before.x; rig.position.z += hp.z - before.z; rig.position.y = hp.y;
+    if (head.y < -25 || Math.hypot(head.x, head.z) > 140) { rig.position.add(SPAWN.clone().sub(head).setY(1.2 - (head.y - rig.position.y))); ape.reset(rig); }
+    // pose the body: the head is the headset; the hands are where the physics put them
+    camera.getWorldQuaternion(hq);
+    const H = [L, Rr].map((c, i) => {
+      if (!c) return null;
+      const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); q.multiply(fixQ[i]);
+      return { pos: ape.handPos(i).clone(), quat: q, grip: c.gp.buttons[1] ? c.gp.buttons[1].value : 0, trig: c.gp.buttons[0] ? c.gp.buttons[0].value : 0 };
+    });
+    avatar.pose(head, hq, H, dt);
+  }
+  // a hand landing on something: a thud that sounds like the surface, and a buzz in that controller
+  let actx = null;
+  function audio() { if (!actx) try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} if (actx && actx.state === 'suspended') actx.resume(); return actx; }
+  const MATSND = { wood: [650, 6], stone: [1500, 3], dirt: [380, 2], concrete: [1500, 3] };
+  function contactFX(ev, c) {
+    const a = actx; const v = Math.min(1, .25 + ev.speed / 4);
+    if (c && c.gp && c.gp.hapticActuators && c.gp.hapticActuators[0]) try { c.gp.hapticActuators[0].pulse(v * .6, 40); } catch (e) {}
+    if (!a) return;
+    const [f, Q] = MATSND[ev.mat] || MATSND.dirt, n = a.sampleRate * .12, buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 6);
+    const src = a.createBufferSource(); src.buffer = buf;
+    const bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * (.85 + Math.random() * .3); bp.Q.value = Q;
+    const g = a.createGain(); g.gain.value = v * .9;
+    src.connect(bp).connect(g).connect(a.destination); src.start();
+  }
+  // desktop / phone: the body hangs below your view, arms swinging as you walk (see it with V)
+  let swing = 0;
+  function poseDesktop(dt) {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ'));
+    const yawQ = new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), P.yaw);
+    const moving = (keys.KeyW || keys.KeyS || keys.KeyA || keys.KeyD || Math.hypot(stick.x, stick.y) > .1) ? 1 : 0;
+    swing += dt * 7 * moving;
+    const H = [-1, 1].map((sd, i) => {
+      const p = new V3(sd * .3, -.95, -.12 + Math.sin(swing + i * Math.PI) * .18 * moving).applyQuaternion(yawQ).add(camera.position);
+      p.y = Math.max(p.y, P.pos.y + .07);                      // knuckles on the ground, not through it
+      const hq2 = yawQ.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.2, 0, 0))).multiply(fixQ[i]);
+      return { pos: p, quat: hq2, grip: .6, trig: .6 };
+    });
+    avatar.pose(camera.position, q, H, dt || .016);
+  }
+
+  /* ---------- a mirror in the yard, so you can see yourself (VR or not) ---------- */
+  {
+    const mw = 1.5, mh = 2.1, mx = 3.6, mz = -5.9;
+    const m = makeMirror(renderer, mw, mh, 1024); m.position.set(mx, .35 + mh / 2, mz); scene.add(m);
+    const TLm = new THREE.TextureLoader(), wt = TLm.load('textures/timberV_col.jpg'), wn = TLm.load('textures/timberV_nrm.jpg');
+    wt.encoding = THREE.sRGBEncoding; wt.wrapS = wt.wrapT = wn.wrapS = wn.wrapT = THREE.RepeatWrapping;
+    const wood = new THREE.MeshStandardMaterial({ map: wt, normalMap: wn, color: new THREE.Color(0x9a7a5e).convertSRGBToLinear(), roughness: .8, envMapIntensity: .5 });
+    const fr = (w, h, d, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wood); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; scene.add(o); };
+    fr(mw + .16, .1, .1, mx, .35 + mh + .05, mz - .02); fr(mw + .16, .1, .1, mx, .3, mz - .02);
+    for (const sd of [-1, 1]) { fr(.1, mh + .5, .1, mx + sd * (mw / 2 + .05), (mh + .5) / 2, mz - .02); fr(.08, .08, .7, mx + sd * (mw / 2 + .05), .04, mz - .02); }
+    fr(mw, mh, .03, mx, .35 + mh / 2, mz - .06);
+    world.solid(mx, 0, mz - .03, mw + .2, mh + .5, .12, 'wood');
   }
 
   /* ---------- title, buttons, VR session ---------- */
@@ -176,17 +207,19 @@
   function start() { started = true; $('title').classList.add('gone'); $('hud').classList.remove('gone'); }
   const playBtn = $('play'); playBtn.disabled = true; playBtn.textContent = 'LOADING…';
   (map.ready || Promise.resolve()).then(() => { playBtn.disabled = false; playBtn.textContent = 'PLAY'; window.__hfReady = true; });
-  $('play').onclick = () => { start(); if (!('ontouchstart' in window) && el.requestPointerLock) el.requestPointerLock(); };
+  $('play').onclick = () => { start(); audio(); if (!('ontouchstart' in window) && el.requestPointerLock) el.requestPointerLock(); };
   const vrBtn = $('vr');
   if (navigator.xr && navigator.xr.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (ok) vrBtn.classList.remove('gone'); }).catch(() => {});
   vrBtn.onclick = async () => {
     try {
       const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
       start();
-      // stand where the desktop player stood, facing the same way
-      rig.position.set(P.pos.x, P.pos.y, P.pos.z); rig.rotation.set(0, P.yaw, 0);
+      // stand where the desktop player stood, facing the same way; gravity settles the body onto the ground
+      audio();
+      rig.position.set(P.pos.x, P.pos.y - .5, P.pos.z); rig.rotation.set(0, P.yaw, 0);
       camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
       await renderer.xr.setSession(s);
+      ape.reset(rig); avatar.setHeadVisible(false); camera.layers.disable(avatar.HEAD_LAYER);
       s.addEventListener('end', () => {
         camera.getWorldPosition(head); P.pos.set(head.x, rig.position.y, head.z);
         rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0);
@@ -199,7 +232,15 @@
   /* ---------- loop ---------- */
   let last = performance.now();
   function frame(dt) {
-    if (renderer.xr.isPresenting) moveVR(dt); else moveDesktop(started ? dt : 0);
+    if (renderer.xr.isPresenting) moveVR(dt);
+    else {
+      moveDesktop(started ? dt : 0); poseDesktop(dt);
+      if (third) {   // pull the camera back over the shoulder, without going through walls
+        const back = new V3(0, .25, 2.2).applyEuler(new THREE.Euler(P.pitch * .5, P.yaw, 0, 'YXZ'));
+        const from = camera.position.clone(), h = world.sphereCast(from, back, .15);
+        camera.position.add(h ? back.multiplyScalar(Math.max(0, h.t - .05)) : back);
+      }
+    }
     if (map.update) map.update(dt);
   }
   if (!TEST) renderer.setAnimationLoop(now => {
@@ -209,9 +250,9 @@
 
   // test hooks
   window.__hf = {
-    VERSION, scene, camera, renderer, world, map, P, rig, keys, frame, start, hands, moveVR,
+    VERSION, scene, camera, renderer, world, map, P, rig, keys, frame, start, ctrl, moveVR, ape, avatar, setThird: v => { third = v; camera.layers[v ? 'enable' : 'disable'](avatar.HEAD_LAYER); },
     render: () => renderer.render(scene, camera),
     advance: s => { for (let t = 0; t < s; t += 1 / 60) frame(1 / 60); },
-    look: (x, y, z, yaw, pitch, fov) => { P.pos.set(x, y, z); P.yaw = yaw; P.pitch = pitch || 0; P.vy = 0; if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); } moveDesktop(0); },
+    look: (x, y, z, yaw, pitch, fov) => { P.pos.set(x, y, z); P.yaw = yaw; P.pitch = pitch || 0; P.vy = 0; if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); } frame(0); },
   };
 })();

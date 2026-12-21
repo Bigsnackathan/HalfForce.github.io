@@ -354,7 +354,73 @@ def weave():
     save_normal('weave_nrm.jpg', hgt, .6)
 
 
+# ---------------------------------------------------------------- the avatar: quilted gambeson, fur, leather, felt
+def quilt():
+    """Quilted linen: puffed vertical channels with a stitched seam between each (0.5 m a tile)."""
+    rng = np.random.default_rng(91); S = 512
+    X = np.arange(S, dtype=F)
+    cw = S / 14.                               # about 3.5 cm channels (a whole number per tile, so it wraps)
+    t = (X % cw) / cw
+    puff = np.sin(np.pi * t) ** .55
+    weave = fbm(rng, S, S, 128, 128, 3)
+    lump = fbm(rng, S, S, 6, 32, 4)
+    hgt = np.tile(puff * 7, (S, 1)) * (.85 + .3 * lump) + weave * .8
+    seam = np.tile(np.exp(-((t - 0) * cw) ** 2 / 4) + np.exp(-((1 - t) * cw) ** 2 / 4), (S, 1))
+    stitch = (np.arange(S)[:, None] % 10 < 6).astype(F)          # dashed stitches down each seam
+    col = lerp((.70, .655, .55), (.86, .82, .71), np.tile(puff, (S, 1)) * .7 + weave * .3)
+    col *= (.94 + .1 * lump)[..., None]
+    col = col * (1 - (seam * .35)[..., None]) + np.array([.62, .58, .48], F) * (seam * stitch * .25)[..., None]
+    dirt = smooth(.6, .9, fbm(rng, S, S, 4, 4, 4))
+    col *= (1 - .06 * dirt)[..., None]
+    ao = cavity(hgt, 4, 3.)
+    col *= (1 - .45 * ao)[..., None]
+    save_rgb('quilt_col.jpg', col); save_normal('quilt_nrm.jpg', hgt, .55); save_grey('quilt_rgh.jpg', .9 + .05 * weave)
+
+
+def fur():
+    """Short dense green fur: thousands of little strands combed downward (0.25 m a tile)."""
+    rng = np.random.default_rng(97); S = 512
+    hgt = np.zeros((S, S), F); shade = np.zeros((S, S), F)
+    for _ in range(26000):
+        x, y = rng.uniform(0, S, 2); L = rng.uniform(6, 16); a = np.pi / 2 + rng.normal(0, .35)
+        x2, y2 = x + np.cos(a) * L, y + np.sin(a) * L
+        v = rng.uniform(.5, 1.)
+        for ox in (-S, 0, S):
+            for oy in (-S, 0, S):
+                cv2.line(hgt, (int(x + ox), int(y + oy)), (int(x2 + ox), int(y2 + oy)), float(v), 1, cv2.LINE_AA)
+    hgt = np.clip(hgt, 0, 1.4)
+    base = fbm(rng, S, S, 8, 8, 4)
+    col = lerp((.13, .33, .08), (.36, .66, .22), np.clip(hgt * .7 + base * .3, 0, 1))
+    save_rgb('fur_col.jpg', col); save_normal('fur_nrm.jpg', wblur(hgt, .6) * 4, .5); save_grey('fur_rgh.jpg', .95 - .05 * hgt)
+
+
+def leather():
+    """Worn brown leather straps: creases, scuffs, darker edges along the length (0.5 m a tile)."""
+    rng = np.random.default_rng(101); S = 512
+    cr = fbm(rng, S, S, 24, 24, 5); sc = fbm(rng, S, S, 6, 6, 4)
+    grain = fbm(rng, S, S, 128, 128, 3)
+    hgt = cr * 3 + grain * 1.2
+    col = lerp((.24, .12, .06), (.47, .27, .14), cr * .6 + sc * .4)
+    for _ in range(60):                                     # scratches
+        y = rng.integers(0, S); x0 = rng.integers(0, S); L = rng.integers(10, 60)
+        xs = (x0 + np.arange(L)) % S; ys = (y + np.arange(L) * rng.uniform(-.3, .3)).astype(int) % S
+        col[ys, xs] = col[ys, xs] * .7 + np.array([.55, .38, .24], F) * .3
+    Y = np.arange(S, dtype=F)[:, None] / S
+    edge = smooth(.08, 0, Y) + smooth(.92, 1, Y)
+    col *= (1 - .3 * edge)[..., None]
+    ao = cavity(hgt, 3, 2.)
+    col *= (1 - .4 * ao)[..., None]
+    save_rgb('leather_col.jpg', col); save_normal('leather_nrm.jpg', hgt, .7); save_grey('leather_rgh.jpg', .62 + .2 * sc)
+
+
+def felt():
+    """Soft felt for the face plate and ears (normal and roughness only; colour comes from the material)."""
+    rng = np.random.default_rng(107); S = 256
+    hgt = fbm(rng, S, S, 64, 64, 3) * 2 + fbm(rng, S, S, 16, 16, 3)
+    save_normal('felt_nrm.jpg', hgt, .5)
+
+
 if __name__ == '__main__':
-    jobs = sys.argv[1:] or ['dirt', 'wall', 'timber', 'boards', 'shingles', 'ashlar', 'door', 'weave']
+    jobs = sys.argv[1:] or ['dirt', 'wall', 'timber', 'boards', 'shingles', 'ashlar', 'door', 'weave', 'quilt', 'fur', 'leather', 'felt']
     for j in jobs:
         globals()[j](); print('baked', j)
