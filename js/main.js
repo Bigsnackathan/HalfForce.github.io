@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.1.0';
+  const VERSION = '0.2.0';
   const TEST = location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -19,7 +19,7 @@
   scene.fog = new THREE.Fog(0xc4d2df, 70, 520);
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, .05, 1200);
   const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
-  scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x7d6a52, .5));
+  const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x7d6a52, .28); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff0dc, 1.6);
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -19, right: 19, top: 19, bottom: -19, near: 5, far: 100 });
@@ -30,6 +30,22 @@
   const world = makeWorld();
   const map = buildArena(scene, world, renderer);
   sun.position.copy(map.sunDir).multiplyScalar(45);
+  // image-based light: a painted equirect of this sky (blue overhead, pale horizon, the sun, the yard's dusty bounce)
+  // gives soft fill and real reflections on every PBR surface
+  {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0, '#4e78bd'); gr.addColorStop(.38, '#8fb0d8'); gr.addColorStop(.49, '#c9d6e2');
+    gr.addColorStop(.5, '#8a7b64'); gr.addColorStop(.6, '#6f624f'); gr.addColorStop(1, '#4f463a');
+    g.fillStyle = gr; g.fillRect(0, 0, 512, 256);
+    const sd = map.sunDir, su = (Math.atan2(sd.x, -sd.z) / (2 * Math.PI) + .5) * 512, sv = (.5 - Math.asin(sd.y) / Math.PI) * 256;
+    const sg = g.createRadialGradient(su, sv, 0, su, sv, 60); sg.addColorStop(0, 'rgba(255,250,235,1)'); sg.addColorStop(.15, 'rgba(255,240,210,.6)'); sg.addColorStop(1, 'rgba(255,240,210,0)');
+    g.fillStyle = sg; g.fillRect(su - 60, sv - 60, 120, 120);
+    const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.encoding = THREE.sRGBEncoding;
+    const pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromEquirectangular(t).texture;
+    pm.dispose(); t.dispose();
+  }
 
   /* ---------- the player ---------- */
   const EYE = 1.68, R = .26, H = 1.8, WALK = 2.6, RUN = 5.2, G = 9.8;
@@ -158,6 +174,8 @@
   /* ---------- title, buttons, VR session ---------- */
   let started = false;
   function start() { started = true; $('title').classList.add('gone'); $('hud').classList.remove('gone'); }
+  const playBtn = $('play'); playBtn.disabled = true; playBtn.textContent = 'LOADING…';
+  (map.ready || Promise.resolve()).then(() => { playBtn.disabled = false; playBtn.textContent = 'PLAY'; window.__hfReady = true; });
   $('play').onclick = () => { start(); if (!('ontouchstart' in window) && el.requestPointerLock) el.requestPointerLock(); };
   const vrBtn = $('vr');
   if (navigator.xr && navigator.xr.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (ok) vrBtn.classList.remove('gone'); }).catch(() => {});

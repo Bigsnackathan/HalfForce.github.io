@@ -24,120 +24,34 @@ function buildArena(scene, PH, renderer) {
   // wrap-around drawing so tiles meet without seams
   const wrap = (W, H, x, y, f) => { for (const dx of [-W, 0, W]) for (const dy of [-H, 0, H]) f(x + dx, y + dy); };
 
-  // packed dirt: grey-tan dust, scuffs, small stones with their own shadows (4 m a tile)
-  const dirtT = canvasTex(1024, 1024, (g, S) => {
-    g.fillStyle = '#76684f'; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 70; i++) { const x = rand() * S, y = rand() * S, r = rnd(40, 180); wrap(S, S, x, y, (a, b) => blot(g, a, b, r, rand() < .5 ? '60,48,34' : '170,158,135', rnd(.06, .16))); }
-    noise(g, 60000, .1, 1, 2.5, S, S);
-    for (let i = 0; i < 3200; i++) {           // pebbles
-      const x = rand() * S, y = rand() * S, rx = rnd(1.2, 4.5), ry = rx * rnd(.5, 1), a = rand() * Math.PI, v = rnd(.75, 1.25);
-      const col = rand() < .35 ? [92 * v, 86 * v, 76 * v] : [140 * v, 131 * v, 114 * v];
-      wrap(S, S, x, y, (px, py) => {
-        g.fillStyle = 'rgba(40,30,20,.35)'; g.beginPath(); g.ellipse(px + 1.2, py + 1.5, rx, ry, a, 0, 7); g.fill();
-        g.fillStyle = `rgb(${col.map(Math.round)})`; g.beginPath(); g.ellipse(px, py, rx, ry, a, 0, 7); g.fill();
-        g.fillStyle = 'rgba(255,250,235,.25)'; g.beginPath(); g.ellipse(px - rx * .3, py - ry * .3, rx * .45, ry * .4, a, 0, 7); g.fill();
-      });
-    }
-    g.strokeStyle = 'rgba(60,45,30,.18)'; g.lineWidth = 1.2;   // hairline cracks
-    for (let i = 0; i < 40; i++) { let x = rand() * S, y = rand() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += rnd(-22, 22); y += rnd(-22, 22); g.lineTo(x, y); } g.stroke(); }
-  });
-  dirtT.repeat.set(75, 75);
-
-  // limewashed rubble wall: coursed stones under a worn lime render, grime and green-brown damp at the foot (5 m a tile)
-  const wallT = canvasTex(1024, 1024, (g, S) => {
-    g.fillStyle = '#8f846f'; g.fillRect(0, 0, S, S);
-    // rubble: irregular rounded stones in rough courses, sizes and heights wandering
-    let y = 0;
-    while (y < S) {
-      const h = rnd(30, 70); let x = -rnd(0, 80);
-      while (x < S) {
-        const w = rnd(40, 150), v = rnd(.86, 1.08), hh = h * rnd(.7, 1.05), cy = y + h / 2 + rnd(-6, 6);
-        const c = [168 * v, 158 * v, 138 * v].map(Math.round);
-        wrap(S, S, x + w / 2, cy, (px, py) => {
-          g.fillStyle = 'rgba(60,48,34,.45)'; g.beginPath();
-          for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2, r = .5 + rnd(-.07, .07); g.lineTo(px + Math.cos(a) * w * r + 2, py + Math.sin(a) * hh * r + 3); }
-          g.fill();
-          g.fillStyle = `rgb(${c})`; g.beginPath();
-          for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2, r = .47 + rnd(-.07, .07); g.lineTo(px + Math.cos(a) * w * r, py + Math.sin(a) * hh * r); }
-          g.fill();
-          blot(g, px - w * .15, py - hh * .2, Math.min(w, hh) * .5, '235,228,210', .18);
-        });
-        x += w + rnd(2, 10);
-      }
-      y += h;
-    }
-    // lime render over most of it, leaving the stones showing where it has fallen off
-    for (let i = 0; i < 140; i++) { const x = rand() * S, yy = rand() * S, r = rnd(60, 220); wrap(S, S, x, yy, (a, b) => blot(g, a, b, r, '186,178,160', rnd(.35, .75))); }
-    noise(g, 50000, .07, 1, 3, S, S);
-    for (let i = 0; i < 30; i++) {              // rain streaks
-      const x = rand() * S, y0 = rand() * S * .6, L = rnd(80, 300), gr = g.createLinearGradient(0, y0, 0, y0 + L);
-      gr.addColorStop(0, 'rgba(90,80,65,0)'); gr.addColorStop(.3, 'rgba(90,80,65,.09)'); gr.addColorStop(1, 'rgba(90,80,65,0)');
-      g.fillStyle = gr; g.fillRect(x, y0, rnd(4, 18), L);
-    }
-    const gr = g.createLinearGradient(0, S, 0, S * .78);   // damp and dirt splashed up the foot
-    gr.addColorStop(0, 'rgba(95,85,55,.55)'); gr.addColorStop(.35, 'rgba(110,100,70,.25)'); gr.addColorStop(1, 'rgba(110,100,70,0)');
-    g.fillStyle = gr; g.fillRect(0, S * .78, S, S * .22);
-  });
-  // big dressed stones for the tower and the bench
-  const ashlarT = canvasTex(512, 512, (g, S) => {
-    g.fillStyle = '#4f483f'; g.fillRect(0, 0, S, S);
-    for (let r = 0, y = 0; y < S; r++, y += 64) for (let x = (r % 2) * -60; x < S; x += 120) {
-      const v = rnd(.8, 1.1); g.fillStyle = `rgb(${[150 * v, 141 * v, 124 * v].map(Math.round)})`; g.fillRect(x + 3, y + 3, 114, 58);
-      blot(g, x + rnd(20, 100), y + rnd(15, 50), rnd(15, 40), '90,80,60', .2);
-    }
-    noise(g, 16000, .08, 1, 2, S, S);
-  });
-  // dark weathered boards of the gallery walls (vertical) — 2 m a tile
-  const boardT = canvasTex(512, 512, (g, S) => {
-    g.fillStyle = '#3f3226'; g.fillRect(0, 0, S, S);
-    for (let x = 0; x < S; x += 32) {
-      const v = rnd(.8, 1.2); g.fillStyle = `rgb(${[78 * v, 62 * v, 46 * v].map(Math.round)})`; g.fillRect(x + 2, 0, 28, S);
-      for (let k = 0; k < 9; k++) { g.fillStyle = `rgba(${rand() < .5 ? '20,12,6' : '140,120,95'},${rnd(.08, .2)})`; g.fillRect(x + 3 + rand() * 24, 0, 1, S); }
-      g.fillStyle = 'rgba(15,10,5,.7)'; g.fillRect(x, 0, 2, S);
-    }
-    noise(g, 12000, .08, 1, 2, S, S);
-  });
-  // weathered timber, grain along the beam (H) or up the post (V) — 1 m a tile
-  function grain(vertical) {
-    return canvasTex(256, 256, (g, S) => {
-      g.fillStyle = '#6c5d4c'; g.fillRect(0, 0, S, S);
-      for (let i = 0; i < 160; i++) {
-        const p = rand() * S, a = rnd(.05, .22), w = rnd(.6, 2.2);
-        g.fillStyle = `rgba(${rand() < .55 ? '40,28,16' : '200,185,160'},${a})`;
-        if (vertical) g.fillRect(p, 0, w, S); else g.fillRect(0, p, S, w);
-      }
-      for (let i = 0; i < 6; i++) { const x = rand() * S, y = rand() * S; blot(g, x, y, rnd(5, 10), '45,30,18', .45); }
-      noise(g, 6000, .07, 1, 2, S, S);
-    });
+  // baked PBR sets (tools/gen_textures.py): colour, normal and roughness for every big surface
+  const manager = new THREE.LoadingManager();
+  out.ready = new Promise(res => { manager.onLoad = res; manager.onError = u => console.warn('texture failed', u); });
+  const TL = new THREE.TextureLoader(manager), ANI = renderer.capabilities.getMaxAnisotropy();
+  function pbr(name, opt) {
+    opt = opt || {};
+    const ld = (f, srgb) => {
+      const t = TL.load('textures/' + name + '_' + f + '.jpg');
+      t.wrapS = t.wrapT = opt.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+      if (srgb) t.encoding = THREE.sRGBEncoding;
+      t.anisotropy = Math.min(8, ANI);
+      if (opt.repeat) t.repeat.set(opt.repeat, opt.repeat);
+      if (opt.repeatX) t.repeat.x = opt.repeatX;
+      return t;
+    };
+    return { map: ld('col', true), normalMap: ld('nrm'), roughnessMap: ld('rgh'), normalScale: new THREE.Vector2(opt.n || 1, opt.n || 1), roughness: 1 };
   }
-  const woodHT = grain(false), woodVT = grain(true);
-  // shingles: overlapping rows, each one a little different, dark gaps (1.2 m a tile)
-  const shingleT = canvasTex(512, 512, (g, S) => {
-    g.fillStyle = '#25221f'; g.fillRect(0, 0, S, S);
-    for (let r = 0, y = 0; y < S; r++, y += 32) for (let x = (r % 2) * -20; x < S; x += 40) {
-      const v = rnd(.75, 1.2), w = rnd(34, 39); g.fillStyle = `rgb(${[86 * v, 80 * v, 74 * v].map(Math.round)})`; g.fillRect(x + 2, y, w, 30);
-      g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x + 2, y + 25, w, 5);
-      g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(x + 3, y + 1, w - 2, 2);
-    }
-    noise(g, 10000, .08, 1, 2, S, S);
-    for (let i = 0; i < 18; i++) blot(g, rand() * S, rand() * S, rnd(20, 60), '90,95,60', .12);   // a little moss
-  });
-  // planked, iron-studded door with two straps
-  const doorT = canvasTex(256, 512, (g, W, H) => {
-    g.fillStyle = '#3b2a1c'; g.fillRect(0, 0, W, H);
-    for (let x = 0; x < W; x += 42) { const v = rnd(.85, 1.15); g.fillStyle = `rgb(${[112 * v, 78 * v, 50 * v].map(Math.round)})`; g.fillRect(x + 2, 0, 39, H); }
-    noise(g, 6000, .1, 1, 2, W, H);
-    for (const y of [H * .22, H * .72]) { g.fillStyle = '#2a2724'; g.fillRect(0, y, W, 16); }
-    g.fillStyle = '#1f1d1b';
-    for (let y = 40; y < H; y += 52) for (let x = 21; x < W; x += 42) { g.beginPath(); g.arc(x, y, 4.5, 0, 7); g.fill(); }
-  }, { clamp: true });
+
   // grass and weed tufts (alpha cut-out)
   const grassT = canvasTex(256, 256, (g, S) => {
     g.clearRect(0, 0, S, S);
-    for (let i = 0; i < 70; i++) {
-      const x = rnd(20, S - 20), h = rnd(60, 230), bend = rnd(-40, 40), w = rnd(3, 7), v = rnd(.7, 1.2);
-      g.fillStyle = rand() < .4 ? `rgb(${[150 * v, 140 * v, 80 * v].map(Math.round)})` : `rgb(${[78 * v, 104 * v, 44 * v].map(Math.round)})`;
-      g.beginPath(); g.moveTo(x - w, S); g.quadraticCurveTo(x + bend * .3, S - h * .6, x + bend, S - h); g.quadraticCurveTo(x + bend * .3 + w * .5, S - h * .6, x + w, S); g.fill();
+    for (let i = 0; i < 150; i++) {   // thin tapering blades, darker and denser at the root, some dry and straw-coloured
+      const x = S / 2 + (rand() - .5) * S * .8 * Math.pow(rand(), .6) * (rand() < .5 ? -1 : 1), h = rnd(50, 240) * (1 - Math.abs(x - S / 2) / S), bend = rnd(-50, 50), w = rnd(1.5, 4), v = rnd(.65, 1.2);
+      const dry = rand() < .3, c = dry ? [150 * v, 135 * v, 78 * v] : [70 * v, 98 * v, 38 * v];
+      const gr = g.createLinearGradient(0, S, 0, S - h);
+      gr.addColorStop(0, `rgb(${c.map(k => Math.round(k * .45))})`); gr.addColorStop(.5, `rgb(${c.map(Math.round)})`); gr.addColorStop(1, `rgb(${c.map(k => Math.min(255, Math.round(k * 1.2)))})`);
+      g.fillStyle = gr;
+      g.beginPath(); g.moveTo(x - w, S); g.quadraticCurveTo(x + bend * .35, S - h * .55, x + bend, S - h); g.quadraticCurveTo(x + bend * .35 + w * .4, S - h * .55, x + w, S); g.fill();
     }
   }, { clamp: true });
   // banners: our own simple heraldry, with dagged (tongued) lower ends cut out of the alpha
@@ -171,23 +85,24 @@ function buildArena(scene, PH, renderer) {
     noise(g, 1500, .1, 1, 2, S, S); g.restore();
   }, { clamp: true });
 
-  const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: .95, metalness: 0 }, o));
+  const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: .95, metalness: 0, envMapIntensity: .55 }, o));
+  const weaveN = TL.load('textures/weave_nrm.jpg'); weaveN.anisotropy = Math.min(8, ANI);
   const MAT = {
-    dirt: std({ map: dirtT, roughness: 1 }),
-    wall: std({ map: wallT }),
-    ashlar: std({ map: ashlarT }),
-    board: std({ map: boardT, roughness: .9 }),
-    woodH: std({ map: woodHT, roughness: .88 }),
-    woodV: std({ map: woodVT, roughness: .88 }),
-    shingle: std({ map: shingleT, roughness: .85 }),
-    door: std({ map: doorT, roughness: .8 }),
+    dirt: std(pbr('dirt', { repeat: 75, n: 1.1 })),
+    wall: std(pbr('wall', { n: 1.25, repeatX: .5 })),   // the wall set is 10 m wide by 5 m tall
+    ashlar: std(pbr('ashlar', { n: 1 })),
+    board: std(pbr('boards', { n: .9 })),
+    woodH: std(pbr('timberH', { n: .85 })),
+    woodV: std(pbr('timberV', { n: .85 })),
+    shingle: std(pbr('shingle', { n: 1.1 })),
+    door: std(pbr('door', { clamp: true, n: 1 })),
     iron: std({ color: 0x2b2a28, roughness: .5, metalness: .6 }),
     dark: std({ color: 0x0d0b0a, roughness: 1 }),
     grass: std({ map: grassT, alphaTest: .45, side: THREE.DoubleSide, roughness: 1 }),
     stone: std({ color: 0x4f483f, roughness: .95, flatShading: true }),
     hill: std({ color: 0x6f7d4c, roughness: 1, vertexColors: true }),
     shield: std({ map: shieldT, alphaTest: .5, roughness: .7 }),
-    banners: BANNERS.map(t => std({ map: t, alphaTest: .5, side: THREE.DoubleSide, roughness: .9 })),
+    banners: BANNERS.map(t => std({ map: t, normalMap: weaveN, normalScale: new THREE.Vector2(.6, .6), alphaTest: .5, side: THREE.DoubleSide, roughness: .92 })),
   };
   // the ground breaks up its tiling with slow world-space light and dark patches
   MAT.dirt.onBeforeCompile = sh => {
@@ -199,7 +114,10 @@ function buildArena(scene, PH, renderer) {
         return mix(mix(hsh(i), hsh(i + vec2(1, 0)), f.x), mix(hsh(i + vec2(0, 1)), hsh(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
       float nn = vn(vWp.xz * .19) * .6 + vn(vWp.xz * .55 + 3.) * .4;
-      diffuseColor.rgb *= mix(.82, 1.12, nn);`);
+      diffuseColor.rgb *= mix(.86, 1.1, nn);
+      // contact shade where the yard floor meets the walls
+      vec2 dw = vec2(14., 11.) - abs(vWp.xz); float ed = min(dw.x, dw.y);
+      diffuseColor.rgb *= ed > 0. ? mix(.58, 1., smoothstep(0., 1.5, ed)) : 1.;`);
   };
 
   /* ---------- static geometry, merged by material ---------- */
@@ -247,6 +165,8 @@ function buildArena(scene, PH, renderer) {
     }
     return g;
   }
+  // shingles run with their butts downhill: flip v on roof boards tilted down toward +z
+  const flipV = g => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, -uv.getY(i)); return g; };
   function block(x, y0, z, w, h, d, mat, tile, pmat) { put(boxGeo(w, h, d, tile), mat, mtx(x, y0 + h / 2, z)); if (pmat) PH.solid(x, y0, z, w, h, d, pmat); }
   // a beam between two points; its width stays horizontal whatever its slope
   function beam(a, b, w, h, mat, solid, tile) {
@@ -328,7 +248,7 @@ function buildArena(scene, PH, renderer) {
     P(new THREE.TorusGeometry(.07, .012, 6, 14), MAT.iron, mtx(.55, 1.12, -recess + .03));
     P(boxGeo(.05, .05, .06, 1), MAT.iron, mtx(.55, 1.2, -recess + .03));
     const roofW = GW + 1.0, roofD = 1.05, ry = GH + .62;
-    P(boxGeo(roofW, .08, roofD + .1, 1.2), MAT.shingle, mtx(0, ry - Math.sin(.42) * roofD / 2, roofD / 2, .42, 0, 0));
+    P(flipV(boxGeo(roofW, .08, roofD + .1, 1.2)), MAT.shingle, mtx(0, ry - Math.sin(.42) * roofD / 2, roofD / 2, .42, 0, 0));
     P(boxGeo(roofW, .14, .08, 1), MAT.woodH, mtx(0, ry - Math.sin(.42) * roofD - .12, roofD - .08));
     for (const s of [-1, 1]) {
       P(boxGeo(.11, .11, roofD, 1), MAT.woodH, mtx(s * (roofW / 2 - .15), ry - Math.sin(.42) * roofD / 2 - .1, roofD / 2, .42, 0, 0));
@@ -344,94 +264,113 @@ function buildArena(scene, PH, renderer) {
     doorway(f, -.215);
   }
 
-  // per side: a frame whose local x runs along the wall and local z points into the yard from the wall face
+  // per side: a frame whose local x runs along the wall and local z points into the yard from the wall face.
+  // The north and south sides own the four corner squares of the gallery; east and west fit between them.
   const SIDES = [
-    { f: mtx(0, 0, -Z, 0, 0, 0), L: 2 * X },
-    { f: mtx(0, 0, Z, 0, Math.PI, 0), L: 2 * X, gate: true },
+    { f: mtx(0, 0, -Z, 0, 0, 0), L: 2 * X, ns: true },
+    { f: mtx(0, 0, Z, 0, Math.PI, 0), L: 2 * X, ns: true, gate: true },
     { f: mtx(-X, 0, 0, 0, Math.PI / 2, 0), L: 2 * Z, rgap: [2.35, 3.65] },
     { f: mtx(X, 0, 0, 0, -Math.PI / 2, 0), L: 2 * Z },
   ];
+  const z0 = -T - .2, z1 = GD + .45, PZ = GD - .08, RY = 1.05;
+  const U = z => EAVE + (z1 - z) / (z1 - z0) * (RIDGE - EAVE);   // underside of the gallery roof above z
+  const SL = Math.hypot(z1 - z0, RIDGE - EAVE);
+  // a mitred roof for one side: shingles on top, boarded soffit underneath, a fascia at the eave.
+  // The mitre lines run diagonally out of the wall corners, so neighbouring roofs meet in clean valleys.
+  function roofGeos(half) {
+    const xa = half - z1, xb = half - z0, TH = .1;
+    const top = [], uvT = [], bot = [], uvB = [];
+    const v = (x, z, up) => [x, U(z) + (up ? TH : 0), z];
+    const uvOf = (x, z) => [x / 1.2, (z1 - z) / (z1 - z0) * SL / 1.2];
+    const quad = (arr, uvs, A, B, C, D, uvf) => { for (const q of [A, B, C, A, C, D]) { arr.push(...q); uvs.push(...uvf(q)); } };
+    // top (counter-clockwise seen from above-and-inside so the normal points up)
+    quad(top, uvT, v(-xa, z1, 1), v(xa, z1, 1), v(xb, z0, 1), v(-xb, z0, 1), q => uvOf(q[0], q[2]));
+    // underside, wound the other way
+    quad(bot, uvB, v(-xa, z1, 0), v(-xb, z0, 0), v(xb, z0, 0), v(xa, z1, 0), q => [q[0] / 2, q[2] / 2]);
+    // fascia board along the eave
+    quad(bot, uvB, v(-xa, z1, 0), v(xa, z1, 0), v(xa, z1, 1), v(-xa, z1, 1), q => [q[0], q[1] * 3]);
+    const mk = (pos, uv) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); return g; };
+    return [mk(top, uvT), mk(bot, uvB)];
+  }
   let bannerN = 0;
-  for (const { f, L, gate, rgap } of SIDES) {
+  for (const { f, L, gate, rgap, ns } of SIDES) {
     const P = (geo, mat, m, o) => put(geo, mat, f.clone().multiply(m), o);
     const B = (a, b, w, h, mat) => {   // a beam in side-local space
       const d = b.clone().sub(a), Ln = d.length(), mid = a.clone().add(b).multiplyScalar(.5), dir = d.normalize();
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1)), Math.atan2(dir.x, dir.z), 0, 'YXZ'));
       P(boxGeo(w, h, Ln, 1), mat, new M4().compose(mid, q, new V3(1, 1, 1)));
     };
-    const half = L / 2;
-    const z0 = -T - .2, z1 = GD + .45, rl = Math.hypot(z1 - z0, RIDGE - EAVE), pitch = Math.atan2(RIDGE - EAVE, z1 - z0);
-    const roofY = z => EAVE + (z1 - z) / (z1 - z0) * (RIDGE - EAVE) - .06;   // underside of the roof above z
+    const SOLID = (xa, xb, za, zb, y0, h, mat) => {
+      const c0 = new V3(xa, 0, za).applyMatrix4(f), c1 = new V3(xb, 0, zb).applyMatrix4(f);
+      PH.solid((c0.x + c1.x) / 2, y0, (c0.z + c1.z) / 2, Math.abs(c1.x - c0.x), h, Math.abs(c1.z - c0.z), mat);
+    };
+    const half = L / 2, end = ns ? half : half - GD;   // how far this side's deck and bench run
     // stone bench along the foot of the wall (solid: you can be thrown onto it)
-    const benches = gate ? [[-L / 2 + .5, -GW / 2 - .4], [GW / 2 + .4, L / 2 - .5]] : [[-L / 2 + .5, L / 2 - .5]];
+    const bEnd = ns ? half : half - .55;
+    const benches = gate ? [[-bEnd, -GW / 2 - .4], [GW / 2 + .4, bEnd]] : [[-bEnd, bEnd]];
     for (const [b0, b1] of benches) {
-      P(boxGeo(b1 - b0, .42, .55, 1.6), MAT.ashlar, mtx((b0 + b1) / 2, .21, .27));
-      const c0 = new V3(b0, 0, 0).applyMatrix4(f), c1 = new V3(b1, 0, .55).applyMatrix4(f);
-      PH.solid((c0.x + c1.x) / 2, 0, (c0.z + c1.z) / 2, Math.abs(c1.x - c0.x), .42, Math.abs(c1.z - c0.z), 'concrete');
+      P(boxGeo(b1 - b0, .42, .55, 1.6), MAT.ashlar, mtx((b0 + b1) / 2, .21, .275));
+      SOLID(b0, b1, 0, .55, 0, .42, 'stone');
     }
-    // gallery deck, the board wall behind it, and the timber sill on the stone
-    P(boxGeo(L, .16, GD, 1), MAT.woodH, mtx(0, WH + .08, GD / 2));
-    P(boxGeo(L, .24, .3, 1), MAT.woodH, mtx(0, WH - .1, .05));
-    const BH = 8.25 - WH;
-    P(boxGeo(L + 2 * GD, BH, .14, 2), MAT.board, mtx(0, WH + BH / 2, -.08));
+    // gallery deck, the timber sill on the stone, and the board wall up to the roof
+    P(boxGeo(2 * end, .16, GD, 1), MAT.woodH, mtx(0, WH + .08, GD / 2));
+    P(boxGeo(2 * end, .24, .3, 1), MAT.woodH, mtx(0, WH - .12, .15));
+    const bw = ns ? L + .3 : L + .02, BT = U(-.15) + .04;
+    P(boxGeo(bw, BT - WH, .14, 2), MAT.board, mtx(0, (WH + BT) / 2, -.08));
+    SOLID(-bw / 2, bw / 2, -.15, 0, WH, BT - WH, 'wood');
+    SOLID(-end, end, 0, GD, WH, .16, 'wood');
     // brackets: a joist end and a raking strut under the deck at every bay
-    for (let x = -half + .6; x <= half - .5; x += BAY) {
-      P(boxGeo(.16, .2, GD + .2, 1), MAT.woodH, mtx(x, WH - .12, GD / 2 - .1));
-      B(new V3(x, WH - 1.05, .02), new V3(x, WH - .2, GD - .3), .14, .14, MAT.woodH);
+    for (let x = -end + .5; x <= end - .45; x += BAY) {
+      P(boxGeo(.16, .2, GD + .1, 1), MAT.woodH, mtx(x, WH - .1, GD / 2 - .05));
+      B(new V3(x, WH - 1.05, .03), new V3(x, WH - .22, GD - .32), .14, .14, MAT.woodH);
     }
-    // railing: posts, a top rail, a mid rail and light diagonal rails between the posts (a gap at a stair head)
-    const RY = 1.05, PZ = GD - .08, inGap = x => rgap && x > rgap[0] - .05 && x < rgap[1] + .05;
-    // the railing runs between the inner corners, where the next side's deck takes over
-    const RA = -half + GD - .07, RB = half - GD + .07, nb = Math.round((RB - RA) / BAY), bay = (RB - RA) / nb;
-    let i = 0;
-    for (let x = RA; x <= RB + .01; x += bay, i++) {
-      if (!inGap(x)) P(boxGeo(.13, RY, .13, 1), MAT.woodV, mtx(x, WH + .16 + RY / 2, PZ));
-      if (i % 2 === 0 && !inGap(x)) { const ph = roofY(PZ) - .22 - WH - .16; P(boxGeo(.15, ph, .15, 1), MAT.woodV, mtx(x, WH + .16 + ph / 2, PZ)); }   // roof posts
-      if (x + bay <= RB + .01 && !(rgap && x + bay > rgap[0] && x < rgap[1])) {
+    // railing on the line PZ, corner to corner; east and west leave the shared corner posts to north and south
+    const RA = -(half - PZ), RB = half - PZ, nb = Math.round((RB - RA) / BAY), bay = (RB - RA) / nb;
+    const inGap = x => rgap && x > rgap[0] - .05 && x < rgap[1] + .05;
+    for (let i = 0; i <= nb; i++) {
+      const x = RA + i * bay, corner = i === 0 || i === nb;
+      if (!inGap(x) && (ns || !corner)) {
+        P(boxGeo(.13, RY, .13, 1), MAT.woodV, mtx(x, WH + .16 + RY / 2, PZ));
+        if (i % 2 === 0 || corner) { const ph = U(PZ) - .2 - WH - .16; P(boxGeo(.15, ph, .15, 1), MAT.woodV, mtx(x, WH + .16 + ph / 2, PZ)); }   // roof posts
+      }
+      if (i < nb && !(rgap && x + bay > rgap[0] && x < rgap[1])) {
         B(new V3(x + .07, WH + .25, PZ), new V3(x + bay / 2, WH + RY + .08, PZ), .05, .05, MAT.woodH);
         B(new V3(x + bay - .07, WH + .25, PZ), new V3(x + bay / 2, WH + RY + .08, PZ), .05, .05, MAT.woodH);
       }
     }
     const spans = rgap ? [[RA, rgap[0]], [rgap[1], RB]] : [[RA, RB]];
     for (const [r0, r1] of spans) {
-      P(boxGeo(r1 - r0, .1, .14, 1), MAT.woodH, mtx((r0 + r1) / 2, WH + .16 + RY, PZ));
-      P(boxGeo(r1 - r0, .07, .08, 1), MAT.woodH, mtx((r0 + r1) / 2, WH + .62, PZ));
-      if (rgap) for (const e of [r0 === RA ? r1 : r0]) P(boxGeo(.13, RY, .13, 1), MAT.woodV, mtx(e, WH + .16 + RY / 2, PZ));
-      // walkable: the railing stops you falling off
-      const c0 = new V3(r0, 0, PZ - .07).applyMatrix4(f), c1 = new V3(r1, 0, PZ + .07).applyMatrix4(f);
-      PH.solid((c0.x + c1.x) / 2, WH + .16, (c0.z + c1.z) / 2, Math.abs(c1.x - c0.x), RY, Math.abs(c1.z - c0.z), 'wood');
+      const a0 = r0 + (ns || r0 !== RA ? 0 : .065), a1 = r1 - (ns || r1 !== RB ? 0 : .065);   // east/west rails stop at the corner posts
+      P(boxGeo(a1 - a0, .1, .14, 1), MAT.woodH, mtx((a0 + a1) / 2, WH + .16 + RY, PZ));
+      P(boxGeo(a1 - a0, .07, .08, 1), MAT.woodH, mtx((a0 + a1) / 2, WH + .62, PZ));
+      if (rgap) P(boxGeo(.13, RY, .13, 1), MAT.woodV, mtx(r0 === RA ? r1 : r0, WH + .16 + RY / 2, PZ));
+      SOLID(r0, r1, PZ - .07, PZ + .07, WH + .16, RY, 'wood');
     }
-    { // the board wall behind the deck is solid too
-      const c0 = new V3(-half - GD, 0, -.2).applyMatrix4(f), c1 = new V3(half + GD, 0, .0).applyMatrix4(f);
-      PH.solid((c0.x + c1.x) / 2, WH, (c0.z + c1.z) / 2, Math.abs(c1.x - c0.x), 3.2, Math.abs(c1.z - c0.z), 'wood');
-    }
-    { // the deck itself is walkable
-      const c0 = new V3(-half, 0, 0).applyMatrix4(f), c1 = new V3(half, 0, GD).applyMatrix4(f);
-      PH.solid((c0.x + c1.x) / 2, WH, (c0.z + c1.z) / 2, Math.abs(c1.x - c0.x), .16, Math.abs(c1.z - c0.z), 'wood');
-    }
-    // the roof: from the ridge over the wall out past the gallery, with its eave beam
-    P(boxGeo(L + 2 * GD + .9, .1, rl, 1.2), MAT.shingle, mtx(0, (RIDGE + EAVE) / 2, (z0 + z1) / 2, pitch, 0, 0));
-    P(boxGeo(L + 2 * GD, .2, .16, 1), MAT.woodH, mtx(0, roofY(PZ) - .12, PZ));
-    // rafter ends showing under the eave
-    for (let x = -half - GD + .3; x <= half + GD - .3; x += .9) {
-      const a = new V3(x, roofY(z1 - .1) - .07, z1 - .1), b = new V3(x, roofY(-.1) - .07, -.1);
-      B(a, b, .09, .12, MAT.woodH);
+    // the roof, mitred into its neighbours, with the eave beam on the posts and rafters showing under it
+    const [rt, rb] = roofGeos(half);
+    P(rt, MAT.shingle, new M4()); P(rb, MAT.board, new M4());
+    P(boxGeo(2 * (half - PZ) + .16, .2, .16, 1), MAT.woodH, mtx(0, U(PZ) - .1, PZ));
+    for (let x = -(half - z1) + .35; x <= half - z1 - .3; x += .9) B(new V3(x, U(z1 - .12) - .09, z1 - .12), new V3(x, U(.05) - .09, .05), .09, .12, MAT.woodH);
+    if (ns) for (const sx of [-1, 1]) {   // valley rafters along the mitres
+      const a = new V3(sx * (half - z1 + .12), 0, z1 - .12), b = new V3(sx * (half - .05), 0, .05);
+      a.y = U(a.z) - .08; b.y = U(b.z) - .08; B(a, b, .12, .14, MAT.woodH);
     }
     // banners under the eave, above the railing, bellied a little like cloth
     for (let x = -half + 1.3; x <= half - 1.2; x += 1.38) {
-      const k = bannerN++ % BANNERS.length, bw = .84, bh = 1.8;
-      const g = new THREE.PlaneGeometry(bw, bh, 4, 8), p = g.attributes.position;
-      for (let j = 0; j < p.count; j++) { const u = p.getX(j) / bw, v = (p.getY(j) + bh / 2) / bh; p.setZ(j, .05 * Math.cos(u * Math.PI) * (1 - v) + .03 * Math.sin(v * 6 + x)); }
+      const k = bannerN++ % BANNERS.length, bw2 = .84, bh = 1.8;
+      const g = new THREE.PlaneGeometry(bw2, bh, 4, 8), p = g.attributes.position;
+      for (let j = 0; j < p.count; j++) { const u = p.getX(j) / bw2, vv = (p.getY(j) + bh / 2) / bh; p.setZ(j, .05 * Math.cos(u * Math.PI) * (1 - vv) + .03 * Math.sin(vv * 6 + x)); }
       g.computeVertexNormals();
       const top = 8.0;
-      P(g, MAT.banners[k], mtx(x, top - bh / 2, .04), { noShadow: false });
-      P(new THREE.CylinderGeometry(.018, .018, bw + .16, 6), MAT.woodH, mtx(x, top + .02, .05, 0, 0, Math.PI / 2));
+      P(g, MAT.banners[k], mtx(x, top - bh / 2, .06));
+      P(new THREE.CylinderGeometry(.018, .018, bw2 + .16, 6), MAT.woodH, mtx(x, top + .02, .07, 0, 0, Math.PI / 2));
+      for (const s2 of [-1, 1]) P(new THREE.CylinderGeometry(.006, .006, .3, 4), MAT.iron, mtx(x + s2 * (bw2 / 2 + .05), top + .17, .04));   // the cords it hangs by
     }
   }
 
   /* ---------- the keep tower (north-east) and a slim turret (south-west) ---------- */
   {
-    const cx = X + 2.2, cz = -Z - 2.2, S = 6, H = 14;
+    const cx = X + T + 2.0, cz = -Z - T - 2.0, S = 6, H = 14;
     block(cx, 0, cz, S, H, S, MAT.wall, 5);
     for (const [y, sx] of [[4, 1], [8.5, 1], [12, 1]]) {   // dark slit windows on the two faces you see from the yard
       put(boxGeo(.28, 1.1, .05, 1), MAT.dark, mtx(cx - S / 2 - .02, y, cz + .8, 0, Math.PI / 2, 0));
@@ -455,7 +394,7 @@ function buildArena(scene, PH, renderer) {
     out.chimney = new V3(cx + 1.4, H + TH + 3.2, cz - 1.0);
   }
   {
-    const cx = -X - 1.6, cz = -Z - 1.6, r = 1.9, H = 11.5;
+    const cx = -X - T - .6, cz = -Z - T - .6, r = 1.9, H = 11.5;
     const cyl = new THREE.CylinderGeometry(r, r, H, 20, 1, true);
     { const uv = cyl.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2.4, uv.getY(i) * H / 5); }
     put(cyl, MAT.wall, mtx(cx, H / 2, cz));
@@ -500,8 +439,9 @@ function buildArena(scene, PH, renderer) {
     };
     const rails = (a, b) => {
       const L = a.distanceTo(b), mid = a.clone().add(b).multiplyScalar(.5), along = Math.abs(b.x - a.x) > .01;
-      block(mid.x, TOP - .1, mid.z, along ? L + .2 : .18, .17, along ? .18 : L + .2, MAT.woodH, 1, 'wood');
-      block(mid.x, .4, mid.z, along ? L : .1, .12, along ? .1 : L, MAT.woodH, 1, 'wood');
+      // x-running rails pass over the corner posts; z-running ones stop at the post faces (no overlapping solids)
+      block(mid.x, TOP - .1, mid.z, along ? L + .2 : .18, .17, along ? .18 : L - POST, MAT.woodH, 1, 'wood');
+      block(mid.x, .4, mid.z, along ? L - POST : .1, .12, along ? .1 : L - POST, MAT.woodH, 1, 'wood');
     };
     for (const { a, b, out: o, gap } of sides) {
       const L = a.distanceTo(b), dir = b.clone().sub(a).normalize(), back = dir.clone().negate(), n = Math.round(L / SP);
