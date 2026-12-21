@@ -53,15 +53,17 @@ function makeSword(scene, renderer, phys, opts) {
   body.fx = { kind: 'sword', mat: 'metal', obj };
   // contacts between the blade and the dummy, queued during the physics step and judged after it
   const pending = [];
-  body.addEventListener('collide', e => {
-    const other = e.body; if (!other || !(other.collisionFilterGroup & phys.G.DUMMY)) return;
-    const c = e.contact, onBi = c.bi === body;
-    const r = onBi ? c.ri : c.rj, rp = new V3(r.x, r.y, r.z);
-    const at = rp.clone().add(new V3(body.position.x, body.position.y, body.position.z));
-    const w = body.angularVelocity, v = body.velocity;
-    const vel = new V3(v.x, v.y, v.z).add(new V3(w.x, w.y, w.z).cross(rp));   // the blade's own speed at the contact, before the solver stops it
-    const ov = other.velocity; vel.sub(new V3(ov.x, ov.y, ov.z));
-    pending.push({ other, at, vel });
+  // (every physics step, not only the first touch: a blade resting on a limb while it saws is in contact the whole time)
+  phys.after.push(() => {
+    if (!inWorld) return;
+    for (const c of phys.W.contacts) {
+      if (c.bi !== body && c.bj !== body) continue;
+      const onBi = c.bi === body, other = onBi ? c.bj : c.bi;
+      if (!(other.collisionFilterGroup & phys.G.DUMMY)) continue;
+      const r = onBi ? c.ri : c.rj;
+      pending.push({ other, at: new V3(r.x + body.position.x, r.y + body.position.y, r.z + body.position.z), vel: new V3() });
+    }
+    if (pending.length > 64) pending.splice(0, pending.length - 64);
   });
   let inWorld = false;
   const addBody = () => { if (!inWorld) { phys.W.addBody(body); inWorld = true; } };
@@ -75,6 +77,9 @@ function makeSword(scene, renderer, phys, opts) {
     state: 'mounted', hands: [],      // hands holding it, in order: [{ i (0 left / 1 right), grip (y on the sword) }]
     pos: new V3(), quat: new Q(), prevBlade: [new V3(), new V3()], blade: [new V3(), new V3()], ret: 0, retFrom: null,
     lastCut: new Map(), speed: 0, err: 0,
+    v: [new V3(), new V3()], vPrev: [new V3(), new V3()],
+    lodge: null,      // stuck in a piece of the dummy: { piece, entryL (in its body's frame), dummy }
+    rel: null,        // left stuck (no hands): the sword's pose in the piece's frame
   };
 
   // where the sword sits on the back (world), for a torso pose
@@ -110,12 +115,47 @@ function makeSword(scene, renderer, phys, opts) {
       S.hands.push({ i, grip: GRIPS[1] }); return true;
     }
     if (S.state === 'free' && gripDist(palm).d < .16) { S.state = 'held'; S.hands = [{ i, grip: GRIPS[0] }]; return true; }
+    if (S.state === 'stuck' && gripDist(palm).d < .16) {   // the sword left in the dummy: take it back (still in it)
+      S.state = 'held'; S.hands = [{ i, grip: GRIPS[0] }]; S.rel = null;
+      body.position.set(S.pos.x, S.pos.y, S.pos.z); body.quaternion.set(S.quat.x, S.quat.y, S.quat.z, S.quat.w); body.velocity.set(0, 0, 0); body.angularVelocity.set(0, 0, 0); addBody();
+      return true;
+    }
     return false;
+  }
+  /* ---------- stabbing ----------
+     The tip went in point-first: the blade is now in the piece. The hole holds it: the blade's line is kept through
+     the entry point (the piece is ghosted to the sword so the blade can be inside it), so you can push it deeper (to
+     the guard), twist and lever it (a loose piece is dragged along with it), and pull it straight back out. Let go
+     and the sword stays in. */
+  function lodge(piece, entry, dummy) {
+    const b = piece.body, q = new C.Quaternion(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w).inverse();
+    const e = q.vmult(new C.Vec3(entry.x - b.position.x, entry.y - b.position.y, entry.z - b.position.z));
+    S.lodge = { piece, entryL: e, dummy, t: performance.now() }; S.lastDepth = 0;
+    dummy.ghostSword(piece, true);
+  }
+  function unlodge(pulled) {
+    const L0 = S.lodge; if (!L0) return;
+    S.lodge = null; S.rel = null;
+    if (L0.dummy.pieceOf(L0.piece.obj)) {
+      L0.dummy.ghostSword(L0.piece, false);
+      if (pulled) L0.dummy.events.push({ unstab: L0.piece.name, obj: L0.piece.obj, at: entryWorld(L0), axis: new V3(0, 1, 0).applyQuaternion(S.quat), depth: S.lastDepth || .2 });
+    }
+    if (S.state === 'stuck') { S.state = 'free'; addBody(); body.position.set(S.pos.x, S.pos.y, S.pos.z); body.quaternion.set(S.quat.x, S.quat.y, S.quat.z, S.quat.w); body.velocity.set(0, 0, 0); body.angularVelocity.set(0, 0, 0); }
+  }
+  function entryWorld(L0) {
+    const b = L0.piece.body, v = b.quaternion.vmult(L0.entryL);
+    return new V3(v.x + b.position.x, v.y + b.position.y, v.z + b.position.z);
   }
   function release(i, torsoPos, torsoQuat) {
     const k = S.hands.findIndex(h => h.i === i); if (k < 0) return;
     S.hands.splice(k, 1);
     if (S.hands.length) { S.hands[0].grip = GRIPS[0]; return; }
+    if (S.lodge) {   // let go of a sword stuck in the dummy: it stays in
+      const b = S.lodge.piece.body, bq = new Q(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w), bp = new V3(b.position.x, b.position.y, b.position.z);
+      const iq = bq.clone().invert();
+      S.rel = { p: S.pos.clone().sub(bp).applyQuaternion(iq), q: iq.multiply(S.quat.clone()) };
+      S.state = 'stuck'; removeBody(); return;
+    }
     // let go near the shoulder: back into the scabbard; anywhere else: it drops
     const mp = new V3(), mq = new Q(); mountPose(torsoPos, torsoQuat, mp, mq);
     if (gripWorld(0).distanceTo(mp) < .32) { S.state = 'returning'; S.ret = 0; S.retFrom = { p: S.pos.clone(), q: S.quat.clone() }; removeBody(); }
@@ -144,6 +184,8 @@ function makeSword(scene, renderer, phys, opts) {
       tq.copy(t0.quat).multiply(HAND2SWORD);
       tp.copy(t0.pos).sub(new V3(0, h0.grip, 0).applyQuaternion(tq));
     }
+    // stuck in the dummy: the hole holds the blade's line through it
+    if (S.lodge) holdInHole(h);
     // velocity drive toward the target pose: the solver then stops it at walls and on the dummy
     const k = .6 / h;
     const dv = new V3(tp.x - body.position.x, tp.y - body.position.y, tp.z - body.position.z);
@@ -157,6 +199,30 @@ function makeSword(scene, renderer, phys, opts) {
     body.angularVelocity.set(w.x, w.y, w.z);
   }
 
+  function holdInHole(h) {
+    const L0 = S.lodge;
+    if (!L0.dummy.pieceOf(L0.piece.obj)) { unlodge(false); return; }
+    const b = L0.piece.body, entry = entryWorld(L0);
+    const axis = new V3(0, 1, 0).applyQuaternion(tq);
+    // where the hand would put the blade's line, and how far that is from the hole
+    const c = tp.clone().addScaledVector(axis, entry.clone().sub(tp).dot(axis));
+    const e = entry.clone().sub(c);
+    const depth = tp.clone().addScaledVector(axis, L.TIP).sub(entry).dot(axis);   // blade length past the hole
+    S.lastDepth = Math.max(S.lastDepth || 0, depth);
+    if (depth < .01 && performance.now() - L0.t > 120) { unlodge(true); S.lastDepth = 0; return; }       // pulled out
+    if (depth > L.TIP - L.BLADE0 - .015) tp.addScaledVector(axis, -(depth - (L.TIP - L.BLADE0 - .015)));   // the guard stops it
+    if (b.type === C.Body.DYNAMIC) {
+      // a loose piece is dragged with the blade (a light one more than a heavy one), the rest moves the blade
+      const share = 1.4 / (1.4 + b.mass), k = .5 / h;
+      tp.addScaledVector(e, share);
+      const dv = e.clone().multiplyScalar(-(1 - share) * k); if (dv.length() > 8) dv.setLength(8);
+      b.velocity.set(b.velocity.x * .6 + dv.x, b.velocity.y * .6 + dv.y + 9.81 * h * .5, b.velocity.z * .6 + dv.z);
+    } else {
+      tp.add(e);
+      if (e.length() > .3) L0.dummy.toRagdoll(e.clone().negate().normalize());   // wrenched hard: it goes over, still on the blade
+    }
+  }
+
   /* After the physics step: copy the body to the model, handle mounting, find cuts.
      torso: the wearer's torso pose; dummy: the cut target (dummy.js). */
   function update(dt, torsoPos, torsoQuat, dummy) {
@@ -168,6 +234,11 @@ function makeSword(scene, renderer, phys, opts) {
       S.ret = Math.min(1, S.ret + dt / .22); const t = S.ret * S.ret * (3 - 2 * S.ret);
       S.pos.copy(S.retFrom.p).lerp(mp, t); S.quat.copy(S.retFrom.q).slerp(mq, t);
       if (S.ret >= 1) S.state = 'mounted';
+    } else if (S.state === 'stuck') {
+      // left in the dummy: it rides on the piece
+      const L0 = S.lodge;
+      if (!L0 || !L0.dummy.pieceOf(L0.piece.obj)) { S.lodge = null; S.state = 'returning'; S.ret = 0; S.retFrom = { p: S.pos.clone(), q: S.quat.clone() }; }
+      else { const b = L0.piece.body, bq = new Q(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w); S.quat.copy(bq).multiply(S.rel.q); S.pos.copy(S.rel.p).applyQuaternion(bq).add(new V3(b.position.x, b.position.y, b.position.z)); }
     } else {
       S.pos.set(body.position.x, body.position.y, body.position.z); S.quat.set(body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w);
       if (S.pos.y < -20) { S.state = 'returning'; S.ret = 0; S.retFrom = { p: mp.clone(), q: mq.clone() }; removeBody(); }   // lost: it comes home
@@ -177,9 +248,12 @@ function makeSword(scene, renderer, phys, opts) {
     S.prevBlade[0].copy(S.blade[0]); S.prevBlade[1].copy(S.blade[1]);
     S.blade[0].set(0, L.BLADE0, 0).applyQuaternion(S.quat).add(S.pos); S.blade[1].set(0, L.TIP, 0).applyQuaternion(S.quat).add(S.pos);
     if (dt > 0) {
+      // the blade's real motion (base and tip), this frame and last: a hit is judged by how fast the blade was
+      // really going when it got there, not by what the drive asked of it
+      for (const k of [0, 1]) { S.vPrev[k].copy(S.v[k]); S.v[k].copy(S.blade[k]).sub(S.prevBlade[k]).divideScalar(dt); if (S.v[k].length() > 20) S.v[k].setLength(20); }
       const v = S.blade[1].clone().sub(S.prevBlade[1]).divideScalar(dt);
       S.speed = v.length();
-      if ((S.state === 'held' || S.state === 'free') && dummy) { contactCuts(dummy); if (S.speed > 3.2) findCuts(dt, dummy); }
+      if ((S.state === 'held' || S.state === 'free') && dummy) { contactCuts(dummy, dt); if (S.speed > 3.2 && !S.lodge) findCuts(dt, dummy); }
     }
     pending.length = 0;
   }
@@ -199,28 +273,53 @@ function makeSword(scene, renderer, phys, opts) {
       const hit = closestOnBlade(part);
       const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, hit);
       S.lastCut.set(id, now);
-      const r = dummy.cut(part, plane, travel.clone().normalize(), S.speed);
-      if (r) for (const p of r) S.lastCut.set(p.uuid, now);   // the two new pieces don't get cut again by the same stroke
+      const r = dummy.wound(part, plane, hit, travel.clone().normalize(), slashDepth(S.speed), 'slash', S.speed);
+      if (r && r.severed) for (const o of r.severed) S.lastCut.set(o.uuid, now);   // the two new pieces don't get cut again by the same stroke
     }
   }
-  /* The blade struck the dummy: if it struck with the edge (not the flat), on the blade (not the guard or pommel) and
-     fast enough, it cuts along the plane of the stroke through the point it struck. */
-  function contactCuts(dummy) {
-    const now = performance.now(), done = new Set();
-    const along = new V3(0, 1, 0).applyQuaternion(S.quat), flat = new V3(0, 0, 1).applyQuaternion(S.quat);
+  /* How deep one hit cuts (m): nothing below ~2 m/s at the edge, a few cm for a firm hit, ~12 cm for a full swing.
+     A forearm comes off in one good swing; a torso or a head takes several, or sawing. */
+  const slashDepth = sp => Math.max(0, Math.min(.16, (sp - 1.8) * .024));
+  /* The blade against the dummy this frame:
+     - point first (the tip, moving along the blade, not much sideways): a stab, and the blade stays in;
+     - the edge moving into it: a slash, which opens a wound as deep as the hit was hard (once per stroke);
+     - the edge resting on it while the blade slides along its length: sawing, which deepens the wound as it goes;
+     - the flat: a slap (no cut). */
+  function contactCuts(dummy, dt) {
+    const now = performance.now();
+    const along = new V3(0, 1, 0).applyQuaternion(S.quat), flat = new V3(0, 0, 1).applyQuaternion(S.quat), edge = new V3(1, 0, 0).applyQuaternion(S.quat);
+    const iq = S.quat.clone().invert(), per = new Map();
     for (const h of pending) {
-      const part = dummy.partOfBody(h.other); if (!part || done.has(part)) continue;
-      const sp = h.vel.length(); if (sp < 2.6) continue;
-      const local = h.at.clone().sub(S.pos).applyQuaternion(S.quat.clone().invert());
+      const part = dummy.partOfBody(h.other); if (!part) continue;
+      if (S.lodge && S.lodge.piece.obj === part) continue;
+      const local = h.at.clone().sub(S.pos).applyQuaternion(iq);
       if (local.y < L.BLADE0 - .01) continue;                                  // the guard, grip or pommel: a blunt hit
-      const vd = h.vel.clone().divideScalar(sp);
-      if (Math.abs(vd.dot(flat)) > .7) continue;                                // the flat of the blade slaps, it doesn't cut
-      if (now - (S.lastCut.get(part.uuid) || 0) < 250) continue;
-      const n = new V3().crossVectors(along, vd); if (n.lengthSq() < 1e-6) continue; n.normalize();
-      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, h.at);
-      S.lastCut.set(part.uuid, now); done.add(part);
-      const r = dummy.cut(part, plane, vd, sp);
-      if (r) for (const o of r) S.lastCut.set(o.uuid, now);
+      // the blade's real velocity at the contact (the faster of this frame and last: it may have just been stopped)
+      const u = THREE.MathUtils.clamp((local.y - L.BLADE0) / (L.TIP - L.BLADE0), 0, 1);
+      const va = S.v[0].clone().lerp(S.v[1], u), vb = S.vPrev[0].clone().lerp(S.vPrev[1], u);
+      h.vel = (va.lengthSq() > vb.lengthSq() ? va : vb).sub(new V3(h.other.velocity.x, h.other.velocity.y, h.other.velocity.z));
+      const sp = h.vel.length(), ax = h.vel.dot(along);
+      if (S.state === 'held' && !S.lodge && local.y > L.TIP - .14 && ax > 1.3 && Math.sqrt(Math.max(0, sp * sp - ax * ax)) < ax * .9) {
+        const piece = dummy.stab(part, h.at, along, ax);
+        if (piece) { lodge(piece, h.at, dummy); return; }
+      }
+      if (sp > 1 && Math.abs(h.vel.dot(flat)) / sp > .75) continue;              // the flat slaps, it doesn't cut
+      const r = per.get(part) || { at: h.at, press: 0, axial: 0, n: 0, vel: h.vel };
+      const press = Math.abs(h.vel.dot(edge));
+      if (press > r.press) { r.press = press; r.vel = h.vel; r.at = h.at; }
+      r.axial = Math.max(r.axial, Math.abs(ax)); per.set(part, r);
+    }
+    for (const [part, r] of per) {
+      let gain = 0, kind = 'saw';
+      if (r.press > 2 && now - (S.lastCut.get(part.uuid) || 0) > 260) { gain = slashDepth(r.press + r.axial * .3); kind = 'slash'; S.lastCut.set(part.uuid, now); }
+      if (r.axial > .35) gain += Math.min(.02, r.axial * dt * .32);              // sawing: each stroke bites a little deeper
+      if (gain < .0015) continue;
+      // the cut's plane holds the blade and its edge; it goes in the way the edge faces into the part
+      const c = new V3(); part.userData.box.getCenter(c); c.applyMatrix4(part.matrixWorld);
+      const dirIn = edge.clone().multiplyScalar(c.clone().sub(r.at).dot(edge) >= 0 ? 1 : -1);
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(flat, r.at);
+      const res = dummy.wound(part, plane, r.at, dirIn, gain, kind, r.press);
+      if (res && res.severed) for (const o of res.severed) S.lastCut.set(o.uuid, now);
     }
   }
   // does the blade, swept from last frame to this, cross the part's box? (tested in the part's frame)
@@ -252,9 +351,10 @@ function makeSword(scene, renderer, phys, opts) {
   }
   // desktop: put the sword in the hands from the back, or back on the back
   function desktopToggle(torsoPos, torsoQuat) {
+    if (S.lodge) unlodge(false);
     if (S.state === 'mounted' || S.state === 'returning') { S.state = 'held'; S.hands = [{ i: 1, grip: GRIPS[0] }, { i: 0, grip: GRIPS[1] }]; body.position.set(S.pos.x, S.pos.y, S.pos.z); body.quaternion.set(S.quat.x, S.quat.y, S.quat.z, S.quat.w); body.velocity.set(0, 0, 0); body.angularVelocity.set(0, 0, 0); addBody(); }
     else if (S.state === 'held') { S.hands = []; S.state = 'returning'; S.ret = 0; S.retFrom = { p: S.pos.clone(), q: S.quat.clone() }; removeBody(); }
     else if (S.state === 'free') { S.state = 'returning'; S.ret = 0; S.retFrom = { p: S.pos.clone(), q: S.quat.clone() }; removeBody(); }
   }
-  return { obj, scab, body, S, L, tryGrab, release, drive, update, handPoses, desktopToggle, mountPose, gripWorld, gripDist, HAND2SWORD, SWORD2HAND };
+  return { obj, scab, body, S, L, tryGrab, release, unlodge, drive, update, handPoses, desktopToggle, mountPose, gripWorld, gripDist, HAND2SWORD, SWORD2HAND };
 }

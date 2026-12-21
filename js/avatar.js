@@ -8,7 +8,7 @@ function makeAvatar(scene, renderer) {
   const mk = MONKEY.make(scene, renderer);
   const yAxis = new V3(0, 1, 0), e = new THREE.Euler(), tv = new V3();
   let bodyYaw = null;
-  const torsoPos = new V3(), torsoQuat = new Q();
+  const torsoPos = new V3(), torsoQuat = new Q(), xAxis = new V3(1, 0, 0), tq = new Q(); let lean = 0;
   /* eyePos/eyeQuat: the headset (the eyes); hands: [left, right] { pos, quat, grip, trig } or null;
      body (optional): { torsoPos, torsoQuat } to place the torso yourself (the desktop gait does) */
   function pose(eyePos, eyeQuat, hands, dt, body) {
@@ -19,8 +19,17 @@ function makeAvatar(scene, renderer) {
     if (Math.abs(dy) > 1) bodyYaw = e.y - Math.sign(dy);           // never more than ~57 degrees behind the head
     // the eyes sit at the front of the head: its centre is a little behind and below them
     const headPos = eyePos.clone().add(tv.set(0, -.01, .1).applyQuaternion(eyeQuat));
-    if (body) { torsoPos.copy(body.torsoPos); torsoQuat.copy(body.torsoQuat); }
-    else { torsoQuat.setFromAxisAngle(yAxis, bodyYaw); torsoPos.copy(headPos).add(tv.set(0, -.405, .02).applyQuaternion(torsoQuat)); }
+    if (body && body.torsoPos) { torsoPos.copy(body.torsoPos); torsoQuat.copy(body.torsoQuat); }
+    else {
+      // the torso hangs from the neck; when your head comes down near the ground (crouching, leaning in), it swings
+      // back and tips forward, like a gorilla dropping onto its knuckles, instead of sinking into the ground
+      const Y = new Q().setFromAxisAngle(yAxis, bodyYaw);
+      let a = 0;
+      if (body && body.groundY !== undefined) { const drop = headPos.y - (body.groundY + .335); if (drop < .405) a = Math.min(1.1, Math.acos(THREE.MathUtils.clamp(drop / .405, -.2, 1))); }
+      lean += (a - lean) * Math.min(1, (dt || .016) * 12);
+      torsoQuat.copy(Y).multiply(tq.setFromAxisAngle(xAxis, -lean));
+      torsoPos.copy(headPos).add(tv.set(0, -.405 * Math.cos(lean), .02 + .405 * Math.sin(lean)).applyQuaternion(Y));
+    }
     mk.pose({ headPos, headQuat: eyeQuat, torsoPos, torsoQuat, hands }, dt);
   }
   const setHeadVisible = v => mk.setLayer('head', v ? 0 : HEAD_LAYER);

@@ -98,6 +98,20 @@ FX.RagdollEffectIntegration = class {
       E.age = 0; E.life = FX.rand(3, 6) * Math.min(1.4, .6 + size * 6); E.tau = FX.rand(.6, 1.4); E.rate0 = FX.rand(90, 170) * Math.min(1.5, .5 + size * 8); E.acc = 0; E.phase = Math.random() * 6; E.run = FX.rand(.05, .25);
     });
   }
+  /* A bleeding point on a part (a gash, a stab wound): world point and outward direction now, kept in the part's frame
+     so it rides with it. One emitter per wound: a second call close by makes it bleed harder and longer. */
+  bleed(obj, point, out, size, rate, life, body) {
+    obj.updateMatrixWorld();
+    const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
+    const lp = point.clone().applyMatrix4(inv), ln = out.clone().transformDirection(inv);
+    for (const E of this.pool.live) if (E.obj === obj && E.lp.distanceTo(lp) < .04) {
+      E.rate0 = Math.max(E.rate0 * Math.exp(-E.age / E.tau), rate); E.life = Math.max(E.life - E.age, life); E.age = 0; E.lp.lerp(lp, .5); E.size = Math.max(E.size, size); return E;
+    }
+    const E = this.pool.acquire(true); if (!E) return null;
+    E.obj = obj; E.body = body || null; E.lp.copy(lp); E.ln.copy(ln); E.size = size;
+    E.age = 0; E.life = life; E.tau = life * .45; E.rate0 = rate; E.acc = 0; E.phase = Math.random() * 6; E.run = FX.rand(.05, .2);
+    return E;
+  }
   update(dt) {
     const t = this.t, live = this.pool.live;
     for (let i = live.length - 1; i >= 0; i--) {

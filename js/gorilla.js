@@ -19,7 +19,7 @@ function makeGorilla(world, opts) {
     unstick: .85,          // a stuck hand lets go when the controller is this far from it
     handR: .055,           // hand collision sphere
     headR: .15,            // head collision sphere
-    body: [[0, .15], [-.3, .19], [-.56, .19]],   // [offset below the head, radius]: head, chest, hips
+    feetR: .12,            // the support under you: a sphere resting at your real floor (see update's feetY)
     jumpMul: 1.1, maxJump: 6.5, velLimit: .35,
     history: 8,            // frames of velocity averaged for a launch
     slide: .03,            // how much a stuck hand slides along a surface (GT default: almost none)
@@ -39,13 +39,15 @@ function makeGorilla(world, opts) {
     if (d > C.maxArm) out.sub(head).multiplyScalar(C.maxArm / d).add(head);
     return out;
   }
-  // move the body (all its spheres) by `move` from a head position; returns the allowed move, and fixes velocity
-  function bodyMove(head, move, killVel) {
+  /* Move spheres by `move`; returns the allowed move (and stops velocity into what they hit).
+     The body is two spheres: the head (your real head, free to crouch and lean) and the feet: a sphere whose bottom is
+     your real floor, mapped into the game (it does not follow your head down when you crouch). So standing you rest
+     at the game's eye height, and crouching or leaning really lowers your view, down until your head meets the ground. */
+  function sphereMove(list, move, killVel) {
     const out = move.clone(); let grounded = false;
-    for (const [o, r] of C.body) {
-      off.set(head.x, head.y + o, head.z);
-      const res = world.slide(off, out, r, 1, 4);
-      out.copy(res.pos).sub(off);
+    for (const [c, r] of list) {
+      const res = world.slide(c, out, r, 1, 4);
+      out.copy(res.pos).sub(c);
       for (const n of res.normals) {
         if (killVel) { const vn = S.vel.dot(n); if (vn < 0) S.vel.addScaledVector(n, -vn); }
         if (n.y > .6) grounded = true;
@@ -53,10 +55,14 @@ function makeGorilla(world, opts) {
     }
     return { move: out, grounded };
   }
+  const feetAt = (head, feetY, out) => out.set(head.x, Math.min(feetY + C.feetR, head.y - .05), head.z);
 
   /* dt: seconds; rig: the Object3D holding the camera (moved here); head: camera world position (read live);
-     ctrls: [left, right] controller world positions or null when not tracked. Returns contact events. */
-  function update(dt, rig, getHead, ctrls) {
+     ctrls: [left, right] controller world positions or null when not tracked;
+     floorOff: where your real floor is relative to the rig (rig.y + floorOff = the bottom of the feet sphere).
+     Returns contact events. */
+  function update(dt, rig, getHead, ctrls, floorOff) {
+    floorOff = floorOff || 0;
     S.events.length = 0;
     if (dt <= 0) return S.events;
     let head = getHead(t1).clone();
@@ -69,7 +75,7 @@ function makeGorilla(world, opts) {
     // 1. gravity and momentum
     S.vel.y -= C.gravity * dt;
     S.vel.multiplyScalar(1 - C.airDrag * dt);
-    const fall = bodyMove(head, mv.copy(S.vel).multiplyScalar(dt), true);
+    const fall = sphereMove([[head.clone(), C.headR], [feetAt(head, rig.position.y + floorOff, new V3()), C.feetR]], mv.copy(S.vel).multiplyScalar(dt), true);
     S.grounded = fall.grounded;
     if (S.grounded) { const k = Math.exp(-C.groundFriction * dt); S.vel.x *= k; S.vel.z *= k; }
     rig.position.add(fall.move); head.add(fall.move);
@@ -93,10 +99,13 @@ function makeGorilla(world, opts) {
     if ((hit[0] || l.was) && (hit[1] || r.was)) rb.copy(l.first).add(r.first).multiplyScalar(.5);
     else rb.copy(l.first).add(r.first);
 
-    // 3. the head (and body) may only go where there's room: this also stops your real head entering walls
+    // 3. the body may only go where there's room: the feet move with the rig, the head with the rig and your real head
+    //    (so your real head can't enter walls or the ground either: the rig is held back instead)
+    const okFeet = sphereMove([[feetAt(head, rig.position.y + floorOff, new V3()), C.feetR]], rb, false);
+    rb.copy(okFeet.move);
     const want = head.clone().add(rb).sub(S.lastHead);
-    const ok = bodyMove(S.lastHead, want, false);
-    const finalHead = S.lastHead.clone().add(ok.move);
+    const okHead = sphereMove([[S.lastHead.clone(), C.headR]], want, false);
+    const finalHead = S.lastHead.clone().add(okHead.move);
     rb.copy(finalHead).sub(head);
     rig.position.add(rb); head.copy(finalHead);
     S.lastHead.copy(head);

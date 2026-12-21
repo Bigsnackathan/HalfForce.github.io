@@ -201,6 +201,50 @@ function makeDummy(scene, renderer, phys, opts) {
     budget();
     return [kp.obj, op.obj];
   }
+  /* Wounds. A hit with the edge, or the blade sawn back and forth against a part, opens a cut part of the way in;
+     more along the same line (a cut whose plane matches, within a few cm) deepens it, and when it's through the part,
+     the part comes apart along it. A light hit or a few saw strokes: a gash. A hard clean hit through a thin part:
+     it's off. The deeper the gash, the wider it opens and the more it bleeds (fx.js draws it). */
+  const woundRay = new THREE.Raycaster(); woundRay.layers.enableAll();
+  function wound(part, plane, at, dirIn, gain, kind, speed) {
+    const p = part.userData.piece; if (!p || !pieces.includes(p)) return null;
+    part.updateMatrixWorld();
+    const inv = new THREE.Matrix4().copy(part.matrixWorld).invert();
+    const ld = dirIn.clone().transformDirection(inv), s = new V3(); part.userData.box.getSize(s);
+    // how far in the edge has to go: through the part's real body along the cut (first surface in to last out)
+    let thick = Math.abs(ld.x) * s.x + Math.abs(ld.y) * s.y + Math.abs(ld.z) * s.z;
+    const meshes = []; part.traverse(o => { if (o.isMesh && !o.userData.render && !o.userData.cap) meshes.push(o); });
+    woundRay.set(at.clone().addScaledVector(dirIn, -.35), dirIn); woundRay.far = .9;
+    const hs = woundRay.intersectObjects(meshes, false);
+    if (hs.length >= 2) thick = THREE.MathUtils.clamp(hs[hs.length - 1].distance - hs[0].distance, .03, thick);
+    const nL = plane.normal.clone().transformDirection(inv), atL = at.clone().applyMatrix4(inv);
+    if (!p.wounds) p.wounds = [];
+    let w = p.wounds.find(w => Math.abs(w.n.dot(nL)) > .88 && Math.abs(w.n.dot(atL) - w.c) < .035);
+    if (!w) { w = { n: nL.clone(), c: nL.dot(atL), depth: 0, at: atL.clone(), dir: ld.clone() }; p.wounds.push(w); if (p.wounds.length > 6) p.wounds.shift(); }
+    w.depth += gain; w.at.lerp(atL, .3);
+    const frac = Math.min(1, w.depth / Math.max(.02, thick * .85));
+    if (frac >= 1) {
+      // through: cut along the wound's own line
+      const nW = w.n.clone().transformDirection(part.matrixWorld), pW = w.at.clone().applyMatrix4(part.matrixWorld);
+      const res = cut(part, new THREE.Plane().setFromNormalAndCoplanarPoint(nW, pW), dirIn, Math.max(speed || 3, 3));
+      if (res) return { severed: res };
+    }
+    events.push({ wound: p.name, kind, obj: part, at: at.clone(), n: plane.normal.clone(), dirIn: dirIn.clone(), depth: w.depth, frac, gain, w, speed: speed || 0 });
+    return { depth: w.depth, frac, w };
+  }
+  // a stab: the tip went in here (the sword holds itself in; see sword.js)
+  function stab(part, at, axis, speed) {
+    const p = part.userData.piece; if (!p || !pieces.includes(p)) return null;
+    if (mode === 'stand' && speed > 4.5) toRagdoll(axis);
+    events.push({ stab: p.name, obj: part, at: at.clone(), axis: axis.clone(), speed });
+    return p;
+  }
+  function pieceOf(obj) { const p = obj && obj.userData.piece; return p && pieces.includes(p) ? p : null; }
+  // the sword passes through a piece it's lodged in (and doesn't collide with it) while `on`
+  function ghostSword(p, on) {
+    if (on) { p.lodged = true; p.ghost = 0; p.body.collisionFilterMask &= ~phys.G.SWORD; }
+    else { p.lodged = false; p.ghost = performance.now() + 200; }   // a moment to clear the hole, then solid again
+  }
   const massShare = (a, b) => { const va = SLICER.localBox(a), vb = SLICER.localBox(b), sa = new V3(), sb = new V3(); va.getSize(sa); vb.getSize(sb); const A = sa.x * sa.y * sa.z, B = sb.x * sb.y * sb.z; return A / (A + B + 1e-9); };
   // keep the number of loose pieces within budget: the oldest small pieces that hold no joint go first
   function budget() {
@@ -220,7 +264,7 @@ function makeDummy(scene, renderer, phys, opts) {
     if (mode === 'stand') return;
     const now = performance.now();
     for (const p of pieces) {
-      if (p.ghost && now > p.ghost) { p.body.collisionFilterMask |= phys.G.SWORD; p.ghost = 0; }
+      if (p.ghost && now > p.ghost && !p.lodged) { p.body.collisionFilterMask |= phys.G.SWORD; p.ghost = 0; }
       p.obj.position.set(p.body.position.x, p.body.position.y, p.body.position.z);
       p.obj.quaternion.set(p.body.quaternion.x, p.body.quaternion.y, p.body.quaternion.z, p.body.quaternion.w);
       if (p.body.position.y < -20) { removePiece(p); }
@@ -238,5 +282,5 @@ function makeDummy(scene, renderer, phys, opts) {
     if (best) best.body.applyImpulse(new C.Vec3(impulse.x, impulse.y, impulse.z), new C.Vec3(point.x, point.y, point.z));
   }
   build();
-  return { preStep, postStep, cut, cutTargets, partOfBody, reset, shove, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
+  return { preStep, postStep, cut, wound, stab, pieceOf, ghostSword, cutTargets, partOfBody, reset, shove, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
 }

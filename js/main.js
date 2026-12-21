@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.5.1';
+  const VERSION = '0.6.0';
   const TEST = location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -116,6 +116,8 @@
   avatar.setHeadVisible(false);   // first person (desktop and VR): your own head is drawn only in the mirror, in third person and in shadow
   sun.shadow.camera.layers.enable(avatar.HEAD_LAYER);        // your head still casts its shadow
   const ape = makeGorilla(world);
+  const EYE_VR = .62;                       // your eyes above the ground when you stand up straight in VR
+  const eyeCal = { E: 0, n: 0 };            // your real standing eye height (metres above your real floor)
   let third = false;                                         // desktop: V toggles a third-person view of yourself
   addEventListener('keydown', e => { if (e.code === 'KeyV' && started) { third = !third; camera.layers[third ? 'enable' : 'disable'](avatar.HEAD_LAYER); } });
 
@@ -169,7 +171,15 @@
       if (i === 0) xWas = !!(c.gp.buttons[4] && c.gp.buttons[4].pressed);
     });
     const holding = [0, 1].map(i => sword.S.hands.some(h => h.i === i));
-    const events = ape.update(dt, rig, out => { rig.updateMatrixWorld(true); return camera.getWorldPosition(out); }, palms.map((p, i) => holding[i] ? null : p));
+    /* your height: the game maps your real standing eye height (learned as you play) to EYE_VR above the ground, so
+       the ground is a slight bend away (as in Gorilla Tag) whether you're tall, short or sitting; crouch and your view
+       goes down with you */
+    const hy = camera.position.y;
+    if (eyeCal.n < 45) { eyeCal.n++; if (hy > .3) eyeCal.E = Math.max(eyeCal.E, hy); }
+    else if (hy > eyeCal.E) eyeCal.E += (hy - eyeCal.E) * Math.min(1, dt * 1.5);
+    else if (hy > eyeCal.E * .85) eyeCal.E -= (eyeCal.E - hy) * dt / 90;          // drifts down slowly if you've stopped standing as tall (not while crouching)
+    eyeCal.E = THREE.MathUtils.clamp(eyeCal.E, .7, 2.2);
+    const events = ape.update(dt, rig, out => { rig.updateMatrixWorld(true); return camera.getWorldPosition(out); }, palms.map((p, i) => holding[i] ? null : p), eyeCal.E - EYE_VR);
     rig.updateMatrixWorld(true);
     for (const ev of events) { contactFX(ev, [L, Rr][ev.hand]); fx.emit({ type: 'plant', pos: ev.pos, n: ev.n, mat: ev.mat, speed: ev.speed, hand: avatar.P[ev.hand ? 'handR' : 'handL'] }); }
     // fell off the world? back to the yard
@@ -321,7 +331,7 @@
       audio();
       rig.position.set(P.pos.x, P.pos.y - .5, P.pos.z); rig.rotation.set(0, P.yaw, 0);
       camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
-      await renderer.xr.setSession(s);
+      await renderer.xr.setSession(s); eyeCal.n = 0; eyeCal.E = 0;
       // Quest: fixed foveated rendering (full detail where you look, less at the rim) — a large GPU saving
       try { const l = s.renderState.baseLayer; if (l && 'fixedFoveation' in l) l.fixedFoveation = 1; } catch (e) {}
       ape.reset(rig); avatar.setHeadVisible(false); camera.layers.disable(avatar.HEAD_LAYER);
@@ -349,7 +359,7 @@
     if (dt > 0) phys.step(dt);
     dummy.postStep();
     // the player's body
-    if (vr) avatar.pose(eye, eyeQ, vrHands, dt);
+    if (vr) { const g = world.sphereCast(eye, new V3(0, -2.5, 0), .05); avatar.pose(eye, eyeQ, vrHands, dt, { groundY: g ? g.pos.y - .05 : eye.y - EYE_VR }); }
     else {
       const holding = [0, 1].map(i => sword.S.hands.some(h => h.i === i));
       const body = gait.update(Math.max(dt, 1e-3), P.pos, P.yaw, holding);
@@ -369,19 +379,23 @@
     if ((vr && vrHands.some(h => h && near(h.pos))) || sword.S.blade.some(near)) ring();
     // hits on the dummy: a thump, and a buzz in the hands holding the sword
     for (const ev of dummy.events.splice(0)) {
-      if (ev.cut) { fx.emit(Object.assign({ type: 'cut' }, ev)); cutFX(); if (vr) sword.S.hands.forEach(h => buzz(bySide(h.i ? 'right' : 'left'), 1, 80)); }
+      const buzzAll = (a, ms) => { if (vr) sword.S.hands.forEach(h => buzz(bySide(h.i ? 'right' : 'left'), a, ms)); };
+      if (ev.cut) { fx.emit(Object.assign({ type: 'cut' }, ev)); cutFX(); buzzAll(1, 80); }
+      else if (ev.wound) { fx.emit(Object.assign({ type: 'wound' }, ev)); if (ev.kind === 'slash') { cutFX(.55); buzzAll(.8, 50); } else buzzAll(.25, 20); }
+      else if (ev.stab) { fx.emit(Object.assign({ type: 'stab' }, ev)); cutFX(.7); buzzAll(1, 90); }
+      else if (ev.unstab) { fx.emit(Object.assign({ type: 'unstab' }, ev)); buzzAll(.6, 60); }
       else if (ev.speed > .8) { contactFX({ mat: 'cloth', speed: ev.speed }, null); if (vr) sword.S.hands.forEach(h => buzz(bySide(h.i ? 'right' : 'left'), Math.min(1, ev.speed / 4), 30)); }
     }
     fx.update(dt, vr ? eye : camera.position);
     if (map.update) map.update(dt);
   }
-  function cutFX() {
-    const a = actx; if (!a) return;
+  function cutFX(vol) {
+    const a = actx; if (!a) return; vol = vol || 1;
     const n = a.sampleRate * .25, buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
     const src = a.createBufferSource(); src.buffer = buf;
     const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(2400, a.currentTime); f.frequency.exponentialRampToValueAtTime(500, a.currentTime + .2); f.Q.value = 1.4;
-    const g = a.createGain(); g.gain.value = .7; src.connect(f).connect(g).connect(a.destination); src.start();
+    const g = a.createGain(); g.gain.value = .7 * vol; src.connect(f).connect(g).connect(a.destination); src.start();
   }
   if (!TEST) renderer.setAnimationLoop(now => {
     const dt = Math.min(.05, (now - last) / 1000); last = now;

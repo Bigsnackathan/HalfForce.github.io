@@ -40,9 +40,11 @@ FX.DynamicMaterialSystem = class {
         .replace('#include <project_vertex>', '#include <project_vertex>\nvFxL = (uFxInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform vec4 uFxA[' + FX.STAIN_MAX + ']; uniform vec4 uFxB[' + FX.STAIN_MAX + ']; uniform vec4 uFxC[' + FX.STAIN_MAX + '];\nuniform int uFxN; uniform float uFxTime, uFxOct, uFxSurf; uniform vec4 uAnA, uAnB, uAnC; varying vec3 vFxL;\n' + FX.GLSL_NOISE)
-        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FX.ANATOMY_GLSL + FX.SURFACE_GLSL);
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FX.ANATOMY_GLSL + FX.SURFACE_GLSL)
+        // cut faces: the fibres and lumps of the tissue catch the light (wet, uneven), not a flat disc
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (uFxSurf > 6.5) { vec3 bmp = vec3(fxN(vFxL * 240.), fxN(vFxL * 240. + 5.1), fxN(vFxL * 240. + 9.7)) - .5; normal = normalize(normal + bmp * .7 + (vec3(fxN(vFxL * 60.), fxN(vFxL * 60. + 3.), 0.) - .5) * .5); }');
     };
-    m.customProgramCacheKey = () => 'fxsurf2';
+    m.customProgramCacheKey = () => 'fxsurf3';
     this.orig.set(m, orig); this.clones++;
     return m;
   }
@@ -51,15 +53,16 @@ FX.DynamicMaterialSystem = class {
 // per pixel: how much blood / dirt / scuff covers it, then the surface's response
 FX.SURFACE_GLSL = `
 {
-  float mb = 0., md = 0., ms = 0., wet = 0., rim = 0.;
+  float mb = 0., md = 0., ms = 0., wet = 0., rim = 0., gash = 0., hole = 0.;
   // fabric wicks (ragged, spreading edge); leather, fur and steel hold a cleaner edge
   bool absorb = uFxSurf < .5 || (uFxSurf > 3.5 && uFxSurf < 6.5);   // cloth, stuffing, felt soak it up; the rest hold a film
   float spread = absorb ? 1. : .55;
   for (int i = 0; i < ${FX.STAIN_MAX}; i++) {
     if (i >= uFxN) break;
     vec4 A = uFxA[i]; vec3 d = vFxL - A.xyz; float r = A.w, dd = dot(d, d);
-    if (dd > r * r * 4.) continue;
     vec4 B = uFxB[i]; vec4 C = uFxC[i];
+    float reach = r * (1. + length(B.xyz));
+    if (dd > reach * reach * 4.) continue;
     float age = max(uFxTime - C.y, 0.);
     r *= mix(.55, 1., smoothstep(0., .5, age));                  // it soaks outward for half a second
     float el = length(B.xyz);
@@ -74,16 +77,22 @@ FX.SURFACE_GLSL = `
       m = max(m, step(.86 - .12 * C.w, s) * (1. - smoothstep(1., 1.9, dist)));
     }
     m *= C.z;
-    if (C.x < .5) { float w = exp(-age / (absorb ? 45. : (uFxSurf > 6.5 ? 240. : 70.))); mb = max(mb, m); wet = max(wet, m * w); rim = max(rim, m * (1. - smoothstep(.55, .95, dist)) * smoothstep(.75, 1.0, dist + (n - .5) * .3)); }
+    if (C.x < .5) { float w = exp(-age / (absorb ? 150. : (uFxSurf > 6.5 ? 400. : 220.))); mb = max(mb, m); wet = max(wet, m * w); rim = max(rim, m * (1. - smoothstep(.55, .95, dist)) * smoothstep(.75, 1.0, dist + (n - .5) * .3)); }
     else if (C.x < 1.5) md = max(md, m * (.55 + .45 * fxN(vFxL * 160.)));
-    else ms = max(ms, m * exp(-age / 30.));
+    else if (C.x < 2.5) ms = max(ms, m * exp(-age / 30.));
+    else {                                                       // a gash (3) or a stab wound (4): an opening into the flesh
+      float open = clamp(1. - dist + (fxN(q * 9.) - .5) * .22, 0., 1.) * smoothstep(0., .12, age + .03);
+      gash = max(gash, smoothstep(0., .3, open));                                // the raw lips
+      hole = max(hole, smoothstep(1. - .55 * C.z, 1. - .2 * C.z, open));       // the opening: wider as it deepens
+      mb = max(mb, (1. - smoothstep(.8, 1.6, dist)) * .9); wet = max(wet, (1. - smoothstep(.8, 1.6, dist)) * .9);
+    }
   }
   if (mb > 0.) {
     float w = mb > 0. ? clamp(wet / mb, 0., 1.) : 0.;
-    vec3 bc = mix(vec3(.06, .008, .006), vec3(.26, .006, .005), w);
+    vec3 bc = mix(vec3(.10, .012, .008), vec3(.27, .006, .005), w);
     float lum = dot(diffuseColor.rgb, vec3(.3, .59, .11));
     if (absorb) {                                  // cloth, stuffing, felt: soaked in, the weave still shows through
-      diffuseColor.rgb = mix(diffuseColor.rgb, bc * (.45 + lum * 1.1), mb * .93);
+      diffuseColor.rgb = mix(diffuseColor.rgb, bc * (.38 + lum * .55), mb * .95);
       diffuseColor.rgb *= 1. - rim * (1. - w) * .35;   // dried blood leaves a darker tide line
       roughnessFactor = mix(roughnessFactor, mix(.97, .5, w), mb);
     } else if (uFxSurf < 2.5 || uFxSurf > 6.5) {   // leather, fur, a cut face: a film on top
@@ -94,6 +103,13 @@ FX.SURFACE_GLSL = `
       metalnessFactor = mix(metalnessFactor, .05, mb * .92);
       roughnessFactor = mix(roughnessFactor, mix(.6, .22, w), mb);
     }
+  }
+  if (gash > 0.) {
+    // the lips of the wound (raw, wet), and the dark inside
+    vec3 lip = mix(vec3(.16, .006, .006), vec3(.30, .03, .025), fxN(vFxL * 400.));   // torn cloth and raw flesh at the edges
+    diffuseColor.rgb = mix(diffuseColor.rgb, lip, gash);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.025, .001, .001), hole);       // into the dark of the wound
+    roughnessFactor = mix(roughnessFactor, .12, gash); metalnessFactor *= 1. - gash;
   }
   if (md > 0.) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19, .14, .095), md * .62); roughnessFactor = mix(roughnessFactor, 1., md * .7); if (uFxSurf > 2.5 && uFxSurf < 3.5) metalnessFactor *= 1. - md * .6; }
   if (ms > 0.) diffuseColor.rgb *= 1. - ms * .2;
@@ -150,7 +166,7 @@ FX.SurfaceEffectController = class {
     const now = this.dms.G.uFxTime.value, cap = this.Q.stains;
     if (surf !== undefined) r *= this.clothing.response(surf).r;
     // land on top of a mark of the same kind close by: grow it instead of adding another
-    for (const s of this.stains) {
+    if (kind < 3) for (const s of this.stains) {
       if (s.kind !== kind) continue;
       const d = s.c.distanceTo(local);
       if (d < Math.max(s.r, r) * .7 + (r < .015 ? .02 : 0)) {
@@ -163,7 +179,9 @@ FX.SurfaceEffectController = class {
     }
     if (this.stains.length >= cap) {
       // full: the oldest, driest mark makes room (merging it into its nearest neighbour first if it is close)
-      let o = 0; for (let i = 1; i < this.stains.length; i++) if (this.stains[i].birth < this.stains[o].birth) o = i;
+      // full: dirt and scuffs make room first, then the oldest blood; wounds stay longest
+      const rank = s => s.kind === 1 || s.kind === 2 ? 0 : s.kind === 0 ? 1 : 2;
+      let o = 0; for (let i = 1; i < this.stains.length; i++) { const a = this.stains[i], b = this.stains[o]; if (rank(a) < rank(b) || (rank(a) === rank(b) && a.birth < b.birth)) o = i; }
       this.stains.splice(o, 1);
     }
     const s = { c: local.clone(), r, dir: dir ? dir.clone() : new THREE.Vector3(), seed: Math.random() * 100, kind, birth: now, str: strength, spat: spatter || 0 };

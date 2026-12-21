@@ -14,8 +14,8 @@ FX.QUALITY = {
   // particles: live droplets/specks · decals: marks on the yard · stains: marks per body part · spawn: emission scale
   // octaves: noise detail in the surface shaders · emitters: bleeding cut faces · rays: precise surface hits per frame
   // moverDist: beyond this distance from the eye particles skip moving surfaces (LOD)
-  desktop: { name: 'desktop', particles: 900, decals: 320, stains: 10, spawn: 1, octaves: 2, emitters: 10, rays: 16, moverDist: 14, farDecal: 0 },
-  vr: { name: 'vr', particles: 280, decals: 140, stains: 6, spawn: .55, octaves: 1, emitters: 6, rays: 6, moverDist: 7, farDecal: .015 },
+  desktop: { name: 'desktop', particles: 900, decals: 320, stains: 10, spawn: 1, octaves: 2, emitters: 14, rays: 16, moverDist: 14, farDecal: 0 },
+  vr: { name: 'vr', particles: 450, decals: 240, stains: 9, spawn: .8, octaves: 1, emitters: 10, rays: 10, moverDist: 8, farDecal: .012 },
 };
 FX.STAIN_MAX = 10;   // the shader's array size (the live cap is QUALITY.stains)
 

@@ -134,10 +134,66 @@ function makeFX(o) {
     }
     if (sp > 2.5 && mat === 'dirt' && Math.random() < .35) env.add(2, ev.pos, n, ev.fwd || null, .06, .05, mat, .45, ps.camPos);
   }
+  /* ---------- wounds ---------- */
+  const pieceBody = obj => { const p = o.dummy.pieceOf && o.dummy.pieceOf(obj); return p ? p.body : null; };
+  // a gash: the opening grows along the cut line as it deepens; it bleeds more the deeper it goes
+  // the real surface of a part where a blow went in (the contact point can sit on its collision box, off the cloth)
+  const ray = new THREE.Raycaster(); ray.layers.enableAll();
+  function surfaceHit(obj, at, dirIn) {
+    const c = ch.get(obj); if (!c) return null;
+    ray.set(at.clone().addScaledVector(dirIn, -.15), dirIn); ray.near = 0; ray.far = .4;
+    const h = ray.intersectObjects(c.meshes, false).find(h => !h.object.userData.cap) || null;
+    if (!h) return null;
+    return { p: h.point, n: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : dirIn.clone().negate() };
+  }
+  function wound(ev) {
+    const obj = ev.obj, c = ch.get(obj), sh = surfaceHit(obj, ev.at, ev.dirIn);
+    if (sh) ev.at = sh.p;
+    const out = sh ? sh.n.clone() : ev.dirIn.clone().negate();
+    // the gash runs where the cut's plane meets the surface
+    const line = new V3().crossVectors(ev.n, out); if (line.lengthSq() < 1e-6) line.crossVectors(ev.n, ev.dirIn); if (line.lengthSq() < 1e-6) line.set(0, 1, 0); line.normalize();
+    const r = .008 + ev.frac * .016 + ev.depth * .05, half = Math.min(.15, .025 + ev.depth * .9), el = Math.max(0, half / r - 1);
+    if (c) {
+      const lp = c.toLocal(ev.at.clone().addScaledVector(out, -.004), new V3()), ld = line.clone().transformDirection(c.U.uFxInv.value).multiplyScalar(el);
+      const st = ev.w && ev.w.stain;
+      if (st && c.stains.includes(st)) { st.c.lerp(lp, .3); st.r = r; st.dir.copy(ld); st.str = .5 + .5 * ev.frac; c.upload(); }
+      else if (ev.w) ev.w.stain = c.add(lp, ld, r, 3, .5 + .5 * ev.frac, 0);
+    }
+    const body = pieceBody(obj), inherit = body ? bodyVel(body) : null;
+    if (ev.kind === 'slash') {
+      for (const sgn of [1, -1]) ps.spawn('blood', ev.at, { count: 5 + 220 * ev.gain, dir: out.clone().addScaledVector(ev.n, sgn * .6).normalize(), spread: .6, speed: [.6, 1.4 + ev.speed * .45], size: [.0006, .004], inherit, colors: pal.blood, min: 3 });
+      if (ev.gain > .05) ps.spawn('gib', ev.at, { count: 1 + 30 * (ev.gain - .05), dir: out, spread: .9, speed: [.5, 1.8], size: [.002, .006], inherit, colors: pal.gib });
+    } else ps.spawn('blood', ev.at, { count: 1 + 2 * Math.random(), dir: out, spread: .9, speed: [.2, .9], size: [.0006, .0025], inherit, colors: pal.blood });
+    ragdoll.bleed(obj, ev.at, out, half, 25 + 150 * ev.frac, FX.rand(4, 8) * (.4 + ev.frac), body);
+    // the blade is bloodied where it bit
+    markBlade(ev.at, 1.5, .012 + ev.depth * .1, .9, .3);
+  }
+  function stab(ev) {
+    const obj = ev.obj, sh = surfaceHit(obj, ev.at, ev.axis); if (sh) ev.at = sh.p;
+    const out = ev.axis.clone().negate();
+    ch.mark(obj, ev.at.clone().addScaledVector(ev.axis, .004), null, .014 + Math.min(.01, ev.speed * .002), 4, .95, 0);
+    const body = pieceBody(obj), inherit = body ? bodyVel(body) : null;
+    ps.spawn('blood', ev.at, { count: 14 + ev.speed * 6, dir: out, spread: 1.1, speed: [.5, 1.2 + ev.speed * .4], size: [.0006, .0035], inherit, colors: pal.blood, min: 6 });
+    ragdoll.bleed(obj, ev.at, out, .03, 140, FX.rand(6, 10), body);
+  }
+  // pulled out: a gush from the hole, and the blade comes out red as far as it went in
+  function unstab(ev) {
+    const obj = ev.obj, out = ev.axis.clone().negate();
+    const body = pieceBody(obj), inherit = body ? bodyVel(body) : null;
+    ps.spawn('blood', ev.at, { count: 40, dir: out, spread: .55, speed: [.6, 2.6], size: [.0008, .0045], inherit, colors: pal.blood, min: 12 });
+    ragdoll.bleed(obj, ev.at, out, .035, 200, FX.rand(5, 9), body);
+    const sw = o.sword.obj, c = ch.get(sw); if (!c) return;
+    const S = o.sword.S, L = o.sword.L;
+    const depth = Math.max(.05, Math.min(L.TIP - L.BLADE0, ev.depth || .2));
+    c.add(new V3(0, L.TIP - depth / 2, 0), new V3(0, Math.max(0, depth / 2 / .022 - 1), 0), .022, 0, 1, .3, 3);
+  }
   const counts = { contact: 0, cut: 0, plant: 0 };
   impacts.on(ev => {
     counts[ev.type] = (counts[ev.type] || 0) + 1;
     if (ev.type === 'cut') return cut(ev);
+    if (ev.type === 'wound') return wound(ev);
+    if (ev.type === 'stab') return stab(ev);
+    if (ev.type === 'unstab') return unstab(ev);
     if (ev.type === 'plant') return plant(ev);
     const A = ev.a.kind, B = ev.b.kind;
     if (A === 'sword' && B === 'dummy') swordOnDummy(ev);

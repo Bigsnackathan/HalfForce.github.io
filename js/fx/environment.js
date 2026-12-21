@@ -16,7 +16,7 @@ FX.EnvironmentEffectController = class {
     this.a0 = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);   // kind, seed, birth, strength
     this.a1 = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);   // size x, size y, death, surface
     geo.setAttribute('aD0', this.a0); geo.setAttribute('aD1', this.a1);
-    const mat = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, roughness: .5, metalness: 0 });
+    const mat = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16, roughness: .5, metalness: 0 });
     const G = dms.G;
     mat.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, G);
@@ -27,7 +27,7 @@ FX.EnvironmentEffectController = class {
         .replace('#include <common>', '#include <common>\nuniform float uFxTime, uFxOct; varying vec4 vD0, vD1; varying vec2 vQ, vM;\n' + FX.GLSL_NOISE)
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FX.DECAL_GLSL);
     };
-    mat.customProgramCacheKey = () => 'fxdecal1';
+    mat.customProgramCacheKey = () => 'fxdecal2';
     this.mesh = new THREE.InstancedMesh(geo, mat, cap);
     this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.receiveShadow = true; this.mesh.renderOrder = 1;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -73,10 +73,10 @@ FX.EnvironmentEffectController = class {
     (d.ax || (d.ax = new THREE.Vector3())).copy(t.x); (d.ay || (d.ay = new THREE.Vector3())).copy(t.y);
     d.surf = FX.SURF_ID[mat] !== undefined ? FX.SURF_ID[mat] : 1;
     // how long it lasts: dust blows away, blood soaks into dirt slowly, marks on stone and wood stay until recycled
-    d.death = kind === 2 ? now + FX.rand(18, 30) : (d.surf === 0 && kind < 2 ? now + FX.rand(150, 240) : 0);
+    d.death = kind === 2 ? now + FX.rand(25, 40) : 0;   // blood stays (until the budget is full and it's the oldest)
     this.layer = (this.layer + 1) % 8;
     t.basis.makeBasis(t.x, t.y, t.z); t.q.setFromRotationMatrix(t.basis);
-    t.c.copy(pos).addScaledVector(t.z, .0015 + this.layer * .0002);
+    t.c.copy(pos).addScaledVector(t.z, .004 + this.layer * .0004);   // lifted clear of the surface: no flicker on the headset's depth buffer
     t.m.compose(t.c, t.q, t.s1);
     this.mesh.setMatrixAt(d.slot, t.m);
     this.write(d);
@@ -129,22 +129,22 @@ FX.DECAL_GLSL = `
   vec3 col = vec3(0.); float rough = .8;
   if (kind < 1.5) {
     float grow = mix(.6, 1., smoothstep(0., .35, age));            // it spreads as it lands
-    float w = exp(-age / (surf < .5 ? 6. : 50.));                // wet → dry: fast on dirt (it soaks in), slow on stone
+    float w = exp(-age / (surf < .5 ? 40. : 150.));                // wet → dry: fast on dirt (it soaks in), slow on stone
     if (kind < .5) {
       float core = 1. - smoothstep(.5, .66, dist / grow + (n - .5) * .55);
       float sat = step(.84, fxN(q3 * 11. + 5.)) * (1. - smoothstep(.62, .98, dist));
       float thick = 1. - smoothstep(0., .6, dist / grow + (n - .5) * .3);
       a = max(core, sat * .95);
-      col = mix(vec3(.055, .008, .006), vec3(.24, .006, .005), w) * (1. - thick * .35);
+      col = mix(vec3(.085, .011, .008), vec3(.24, .006, .005), w) * (1. - thick * .3);
       // the rim of a dried pool is darker
       col *= 1. - (1. - w) * .3 * smoothstep(.35, .55, dist / grow) * (1. - smoothstep(.55, .66, dist / grow));
     } else {                                                     // a smear: streaks along the drag
       float streak = .45 + .55 * fxN(vec3(vM.y * sc * 9., seed, 0.));
       a = (1. - smoothstep(.55, 1., abs(vQ.y) + (n - .5) * .5)) * (1. - smoothstep(.35, 1., abs(vQ.x) + (n - .5) * .3)) * streak;
-      col = mix(vec3(.055, .008, .006), vec3(.2, .006, .005), w);
+      col = mix(vec3(.085, .011, .008), vec3(.2, .006, .005), w);
     }
     rough = mix(.88, surf < .5 ? .45 : .1, w);
-    if (surf < .5) { a *= .9; col *= .85; }                         // dirt drinks it: darker, flatter
+    if (surf < .5) { col *= .9; }                         // dirt drinks it: darker, flatter
   } else if (kind < 2.5) {                                       // dust scuff
     a = (1. - smoothstep(.15, 1., dist + (n - .5) * .7)) * .55;
     col = surf < .5 ? vec3(.17, .125, .085) : vec3(.36, .31, .25);
