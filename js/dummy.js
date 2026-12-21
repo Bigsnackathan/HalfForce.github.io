@@ -41,6 +41,7 @@ function makeDummy(scene, renderer, phys, opts) {
       collisionFilterGroup: phys.G.DUMMY, collisionFilterMask: phys.G.STATIC | phys.G.SWORD | phys.G.HAND | phys.G.DUMMY | phys.G.PIECE, linearDamping: .08, angularDamping: .25 });
     body.addShape(new C.Box(new C.Vec3(Math.max(.012, size.x / 2), Math.max(.012, size.y / 2), Math.max(.012, size.z / 2))), new C.Vec3(c.x, c.y, c.z));
     body.position.set(obj.position.x, obj.position.y, obj.position.z); body.quaternion.set(obj.quaternion.x, obj.quaternion.y, obj.quaternion.z, obj.quaternion.w);
+    body.fx = { kind: 'dummy', mat: 'cloth', obj };   // for the impact effects
     const p = { obj, name, body, mass, born: performance.now() };
     obj.userData.piece = p;
     body.addEventListener('collide', e => onHit(p, e));
@@ -52,7 +53,7 @@ function makeDummy(scene, renderer, phys, opts) {
     phys.W.removeBody(p.body);
     scene.remove(p.obj); p.obj.parent && p.obj.parent.remove(p.obj);
     p.obj.traverse(o => { if (o.isMesh && o.userData.cutGeo) o.geometry.dispose(); });
-    pieces.splice(pieces.indexOf(p), 1);
+    const k = pieces.indexOf(p); if (k >= 0) pieces.splice(k, 1);
   }
   function reset() {
     for (const j of joints) phys.W.removeConstraint(j.c);
@@ -161,7 +162,7 @@ function makeDummy(scene, renderer, phys, opts) {
   /* part: one of cutTargets(); plane: world plane of the stroke; dir: the blade's direction of travel.
      Returns the two new pieces' objects, or null if the plane missed. */
   function cut(part, plane, dir, speed) {
-    const p = part.userData.piece; if (!p) return null;
+    const p = part.userData.piece; if (!p || !pieces.includes(p)) return null;   // (a piece the budget already removed)
     if (mode === 'stand') { toRagdoll(dir); }
     const res = SLICER.slicePart(part, plane, MONKEY.materials(renderer).stuffing);
     if (!res) return null;
@@ -195,7 +196,8 @@ function makeDummy(scene, renderer, phys, opts) {
       if (j.lock) { const c = new C.LockConstraint(side.body, other.body); c.collideConnected = false; phys.W.addConstraint(c); joints.push({ c, a: side, b: other, lock: true }); }
       else joint(j.a === p ? side : other, j.a === p ? other : side, at, j.key);
     }
-    events.push({ cut: p.name, pos: plane.coplanarPoint(new V3()) });
+    const mid = new V3(); (part.userData.box || SLICER.localBox(part)).getCenter(mid); mid.applyMatrix4(part.matrixWorld);
+    events.push({ cut: p.name, pos: plane.projectPoint(mid, new V3()), normal: plane.normal.clone(), from: part, objs: [kp.obj, op.obj], bodies: [kp.body, op.body], dir: dir ? dir.clone() : new V3(), speed: speed || 3 });
     budget();
     return [kp.obj, op.obj];
   }

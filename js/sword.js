@@ -48,6 +48,7 @@ function makeSword(scene, renderer, phys, opts) {
   body.addShape(new C.Box(new C.Vec3(.016, (L.GRIP1 - L.GRIP0) / 2, .016)), new C.Vec3(0, (L.GRIP0 + L.GRIP1) / 2, 0));
   body.addShape(new C.Sphere(.026), new C.Vec3(0, L.POMMEL, 0));
   body.allowSleep = false;
+  body.fx = { kind: 'sword', mat: 'metal', obj };
   // contacts between the blade and the dummy, queued during the physics step and judged after it
   const pending = [];
   body.addEventListener('collide', e => {

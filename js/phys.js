@@ -16,6 +16,7 @@ function makePhys(world) {
   // ground and static yard
   const ground = new C.Body({ mass: 0, collisionFilterGroup: G.STATIC, collisionFilterMask: ALL });
   ground.addShape(new C.Plane()); ground.quaternion.setFromAxisAngle(new C.Vec3(1, 0, 0), -Math.PI / 2);
+  ground.fx = { kind: 'static', mat: 'dirt' };
   W.addBody(ground);
   const p = new V3(), q = new THREE.Quaternion(), s = new V3(), m = new THREE.Matrix4();
   for (const S of world.SHAPES) {
@@ -26,20 +27,21 @@ function makePhys(world) {
     else if (S.kind === 'cyl') { const cy = new C.Cylinder(S.p[0], S.p[0], S.p[1] * 2, 12); const qq = new C.Quaternion(); qq.setFromAxisAngle(new C.Vec3(1, 0, 0), -Math.PI / 2); b.addShape(cy, new C.Vec3(), qq); }
     else continue;
     b.position.set(p.x, p.y, p.z); b.quaternion.set(q.x, q.y, q.z, q.w);
+    b.fx = { kind: 'static', mat: S.mat || 'stone' };   // what the effects see when something hits it
     W.addBody(b);
   }
   /* Step in equal slices of at most 1/90 s that add up exactly to the frame time: no accumulator left over, so what
      you see each frame is exactly where the bodies are (no jitter when 60/72/90 Hz frames meet a fixed step).
-     Callbacks in `before` run before every slice (the sword's drive). */
-  const before = [];
+     Callbacks in `before` run before every slice (the sword's drive); `after` after every slice (impact detection). */
+  const before = [], after = [];
   const api = { h: 1 / 90 };
   function step(dt) {
     dt = Math.min(dt, 1 / 30);
     const n = Math.max(1, Math.ceil(dt * 90 - 1e-6)), h = dt / n;
     api.h = h;
-    for (let i = 0; i < n; i++) { for (const f of before) f(h); W.internalStep(h); W.time += h; }
+    for (let i = 0; i < n; i++) { for (const f of before) f(h); W.internalStep(h); W.time += h; for (const f of after) f(h); }
     return n;
   }
   const toV = v => new V3(v.x, v.y, v.z), toQ = qq => new THREE.Quaternion(qq.x, qq.y, qq.z, qq.w);
-  return Object.assign(api, { W, G, ALL, step, before, get STEP() { return api.h; }, toV, toQ });
+  return Object.assign(api, { W, G, ALL, step, before, after, get STEP() { return api.h; }, toV, toQ });
 }

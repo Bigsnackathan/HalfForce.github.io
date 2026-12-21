@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.4.0';
+  const VERSION = '0.5.0';
   const TEST = location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -113,6 +113,7 @@
 
   /* ---------- the player's body: the monkey (see avatar.js), seen in mirrors, in third person, and your own arms in VR ---------- */
   const avatar = makeAvatar(scene, renderer);
+  avatar.setHeadVisible(false);   // first person (desktop and VR): your own head is drawn only in the mirror, in third person and in shadow
   sun.shadow.camera.layers.enable(avatar.HEAD_LAYER);        // your head still casts its shadow
   const ape = makeGorilla(world);
   let third = false;                                         // desktop: V toggles a third-person view of yourself
@@ -158,7 +159,7 @@
     const holding = [0, 1].map(i => sword.S.hands.some(h => h.i === i));
     const events = ape.update(dt, rig, out => { rig.updateMatrixWorld(true); return camera.getWorldPosition(out); }, palms.map((p, i) => holding[i] ? null : p));
     rig.updateMatrixWorld(true);
-    for (const ev of events) { contactFX(ev, [L, Rr][ev.hand]); }
+    for (const ev of events) { contactFX(ev, [L, Rr][ev.hand]); fx.emit({ type: 'plant', pos: ev.pos, n: ev.n, mat: ev.mat, speed: ev.speed, hand: avatar.P[ev.hand ? 'handR' : 'handL'] }); }
     // fell off the world? back to the yard
     camera.getWorldPosition(head);
     if (head.y < -25 || Math.hypot(head.x, head.z) > 140) { rig.position.add(SPAWN.clone().sub(head).setY(1.2 - (head.y - rig.position.y))); ape.reset(rig); }
@@ -233,13 +234,18 @@
     const b = new CANNON.Body({ mass: 0, type: CANNON.Body.KINEMATIC, collisionFilterGroup: phys.G.HAND, collisionFilterMask: phys.G.DUMMY | phys.G.PIECE });
     b.addShape(new CANNON.Sphere(.055)); b.position.set(0, -50, 0); phys.W.addBody(b); return b;
   });
+  handBodies.forEach((b, i) => { b.fx = { kind: 'hand', mat: 'fur', obj: avatar.P[i ? 'handR' : 'handL'] }; });
+  // procedural effects: impacts, droplets, marks on the yard, the bodies and the sword (js/fx/)
+  const fx = makeFX({ scene, renderer, world, phys, dummy, sword, avatar, gait, desktop: () => !(renderer.xr.isPresenting || window.__hfForceVR) });
+  renderer.xr.addEventListener('sessionstart', () => fx.setQuality('vr'));
+  renderer.xr.addEventListener('sessionend', () => fx.setQuality('desktop'));
   function setHandBody(b, p, dt) {
     if (!p) { b.position.set(0, -50, 0); b.velocity.set(0, 0, 0); return; }
     if (dt > 0 && b.position.y > -40) b.velocity.set((p.x - b.position.x) / dt, (p.y - b.position.y) / dt, (p.z - b.position.z) / dt); else b.velocity.set(0, 0, 0);
     b.position.set(p.x, p.y, p.z);
   }
   let bellT = 0;
-  function ring() { if (performance.now() - bellT < 1200) return; bellT = performance.now(); dummy.reset(); chime(); }
+  function ring() { if (performance.now() - bellT < 1200) return; bellT = performance.now(); dummy.reset(); fx.cleanBodies(); chime(); }
   function chime() { const a = actx; if (!a) return; for (const f of [880, 1320, 1760]) { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.12, a.currentTime); g.gain.exponentialRampToValueAtTime(.001, a.currentTime + 1.4); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 1.5); } }
   // desktop sword: F draws and sheathes, left click swings (a procedural cut: wind up, strike, recover)
   addEventListener('keydown', e => {
@@ -347,9 +353,10 @@
     if ((vr && vrHands.some(h => h && near(h.pos))) || sword.S.blade.some(near)) ring();
     // hits on the dummy: a thump, and a buzz in the hands holding the sword
     for (const ev of dummy.events.splice(0)) {
-      if (ev.cut) { cutFX(); if (vr) sword.S.hands.forEach(h => buzz(bySide(h.i ? 'right' : 'left'), 1, 80)); }
+      if (ev.cut) { fx.emit(Object.assign({ type: 'cut' }, ev)); cutFX(); if (vr) sword.S.hands.forEach(h => buzz(bySide(h.i ? 'right' : 'left'), 1, 80)); }
       else if (ev.speed > .8) { contactFX({ mat: 'cloth', speed: ev.speed }, null); if (vr) sword.S.hands.forEach(h => buzz(bySide(h.i ? 'right' : 'left'), Math.min(1, ev.speed / 4), 30)); }
     }
+    fx.update(dt, vr ? eye : camera.position);
     if (map.update) map.update(dt);
   }
   function cutFX() {
@@ -367,7 +374,7 @@
 
   // test hooks
   window.__hf = {
-    VERSION, scene, camera, renderer, world, map, P, rig, keys, frame, start, ctrl, moveVR, ape, avatar, phys, sword, dummy, gait, ring, swing: () => { swingT = 0; }, get swordTargets() { return swordTargets; }, setThird: v => { third = v; camera.layers[v ? 'enable' : 'disable'](avatar.HEAD_LAYER); },
+    VERSION, fx, scene, camera, renderer, world, map, P, rig, keys, frame, start, ctrl, moveVR, ape, avatar, phys, sword, dummy, gait, ring, swing: () => { swingT = 0; }, get swordTargets() { return swordTargets; }, setThird: v => { third = v; camera.layers[v ? 'enable' : 'disable'](avatar.HEAD_LAYER); },
     render: () => renderer.render(scene, camera),
     advance: s => { for (let t = 0; t < s; t += 1 / 60) frame(1 / 60); },
     look: (x, y, z, yaw, pitch, fov) => { P.pos.set(x, y, z); P.yaw = yaw; P.pitch = pitch || 0; P.vy = 0; if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); } frame(0); },

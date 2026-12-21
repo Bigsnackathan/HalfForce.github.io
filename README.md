@@ -34,6 +34,23 @@ everything; a hand that touches stays put, and pushing or pulling on it moves yo
 keep your speed (x1.1, capped at 6.5 m/s). Walls, fences, braces, roofs, the tower and the spire are all climbable.
 Collisions are exact (signed-distance shapes swept by sphere tracing): see `js/world.js` and `js/gorilla.js`.
 
+## Effects (procedural, no canned sequences)
+Every effect is generated at runtime from the physics. Each contact becomes an impact event (position, normal,
+relative velocity, the two bodies, their materials and the impact energy) and what you see depends on all of it:
+- **Droplets** are simulated (gravity, air drag by size, flutter for fibres) and collide with the yard and with moving
+  surfaces: the dummy's pieces, the sword and your own body. Sizes follow a power law and every burst is randomised.
+- **The yard** keeps marks where drops land: splats that spread, stay glossy, then dry dark (soaking into dirt within
+  seconds, staying wet on stone longer), smears where a bloody piece skids, dust scuffs, pale scratches with sparks on
+  stone, gouges with splinters in wood. Marks are checked against the real surface so they never hang off an edge.
+- **Cloth, leather, fur and steel** take marks in each part's own 3D frame (no UVs, no seams, no stretching): quilted
+  linen soaks blood up and keeps its weave, leather and fur hold a glossy film, steel loses its shine. Marks follow the
+  stance, your hands and the ragdoll, survive being cut in two, and rub off onto the floor or a hand while wet.
+- **Cut faces** bleed for a few seconds from emitters that ride on the tumbling pieces; blood runs down whichever way is
+  down; stuffing fibres drift and settle.
+- Ringing the bell (or R / X) rebuilds the dummy and cleans your body and the sword; marks on the yard fade on their own.
+- **Quest 3S:** three instanced draw calls for all particles, one for all yard marks, fixed pools (no allocation while
+  playing), separate VR and desktop budgets (`FX.QUALITY` in `js/fx/core.js`), fewer particles far from you.
+
 ## Controls
 - **Desktop:** click to look · WASD move · Shift run · Space jump · V third person
 - **Desktop (training):** F draw / sheathe · click swing · E shove · R reset the dummy
@@ -48,3 +65,6 @@ Collisions are exact (signed-distance shapes swept by sphere tracing): see `js/w
 - `js/gait.js` — procedural knuckle-walk; `js/gorilla.js` — VR locomotion
 - `js/phys.js` — cannon.js world; `js/sword.js` — sword, scabbard, grips, cutting; `js/dummy.js` — training dummy
 - `js/slicer.js` — runtime mesh cutting with capped faces
+- `js/fx/` — effects: `core.js` (quality, pooling, impact detection), `particles.js`, `materials.js` (dynamic
+  materials, surface and clothing controllers), `environment.js` (marks on the yard), `character.js` (character and
+  ragdoll integration), `fx.js` (what each kind of impact looks like)
