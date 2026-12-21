@@ -166,7 +166,7 @@ function makeDummy(scene, renderer, phys, opts) {
     if (mode === 'stand') { toRagdoll(dir); }
     const res = SLICER.slicePart(part, plane, MONKEY.materials(renderer).flesh);
     if (!res) return null;
-    for (const side of [res.pos, res.neg]) side.traverse(o => { if (o.isMesh) o.userData.cutGeo = true; });
+    for (const side of [res.pos, res.neg]) { side.traverse(o => { if (o.isMesh) o.userData.cutGeo = true; }); MONKEY.bake(side); side.traverse(o => { if (o.isMesh) o.userData.cutGeo = true; }); }
     // which side keeps the body: the heavier one
     const vol = g => { const b = SLICER.localBox(g), s = new V3(); b.getSize(s); return s.x * s.y * s.z; };
     scene.add(res.pos); scene.add(res.neg);

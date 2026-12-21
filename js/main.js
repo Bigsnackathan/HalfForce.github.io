@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.5.0';
+  const VERSION = '0.5.1';
   const TEST = location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -129,7 +129,19 @@
   });
   const bySide = sd => ctrl.find(c => c.side === sd && c.gp);
   const PALM = new V3(0, -.005, .02);                        // grip origin to the middle of the palm
-  const head = new V3(), hq = new THREE.Quaternion(), fixQ = [new THREE.Quaternion().setFromAxisAngle(new V3(0, 0, 1), Math.PI / 2), new THREE.Quaternion().setFromAxisAngle(new V3(0, 0, 1), -Math.PI / 2)];
+  /* The hand model's frame (knuckles toward -z, palm toward -y, wrist at +z) in the controller's grip frame. WebXR grip
+     space: the origin is the centre of the curled fingers, -Z runs along the handle toward the thumb, +Y points back
+     up the arm, and the palm faces -X on the right hand and +X on the left. So: knuckles = -Y, palm = -X (right) /
+     +X (left), and the thumb side is -Z on both hands (the left model is a mirror image). */
+  const head = new V3(), hq = new THREE.Quaternion();
+  const fixQ = [
+    new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new V3(0, 0, -1), new V3(-1, 0, 0), new V3(0, 1, 0))),   // left
+    new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new V3(0, 0, 1), new V3(1, 0, 0), new V3(0, 1, 0))),     // right
+  ];
+  // where the handle runs through the hand model (the hole in the curled fingers), in the hand's frame
+  const GRIP_IN_HAND = new V3(0, -.034, -.028);
+  // the hand model's origin for a handle at gripPos, with the hand turned to handQ
+  const handOrigin = (gripPos, handQ) => gripPos.clone().sub(GRIP_IN_HAND.clone().applyQuaternion(handQ));
   let snapReady = true;
   const SPAWN = new V3(0, 0, -2.2);
   function moveVR(dt) {
@@ -164,8 +176,8 @@
     camera.getWorldPosition(head);
     if (head.y < -25 || Math.hypot(head.x, head.z) > 140) { rig.position.add(SPAWN.clone().sub(head).setY(1.2 - (head.y - rig.position.y))); ape.reset(rig); }
     // what the sword should follow: each holding hand's palm and controller orientation
-    const palmsNow = C2.map(palm);
-    swordTargets = C2.map((c, i) => { if (!c || !holding[i]) return null; const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); return { pos: palmsNow[i], quat: q }; });
+    // (the sword's grip follows the controller's grip origin: the handle sits in your fist where the real one is)
+    swordTargets = C2.map((c, i) => { if (!c || !holding[i]) return null; const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); return { pos: c.grip.getWorldPosition(new V3()), quat: q }; });
     // hands for the physics (they push the dummy and the pieces)
     handBodies.forEach((b, i) => setHandBody(b, holding[i] ? null : (C2[i] && ape.handPos(i)), dt));
     // pose the body: the head is the headset; free hands are where the locomotion put them, sword hands on the grip
@@ -174,9 +186,11 @@
     vrHands = C2.map((c, i) => {
       if (!c) return null;
       const gv = c.gp.buttons[1] ? c.gp.buttons[1].value : 0, tv = c.gp.buttons[0] ? c.gp.buttons[0].value : 0;
-      if (onSword[i]) return { pos: onSword[i].pos, quat: onSword[i].quat.clone().multiply(fixQ[i]), grip: 1, trig: 1 };
-      const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); q.multiply(fixQ[i]);
-      return { pos: ape.handPos(i).clone(), quat: q, grip: gv, trig: tv };
+      if (onSword[i]) { const q = onSword[i].quat.clone().multiply(fixQ[i]); return { pos: handOrigin(onSword[i].pos, q), quat: q, grip: 1, trig: 1 }; }
+      const gq = new THREE.Quaternion(); c.grip.getWorldQuaternion(gq); const q = gq.clone().multiply(fixQ[i]);
+      // the locomotion keeps the palm point out of walls; the grip origin is that point less the palm offset
+      const gp = ape.handPos(i).clone().sub(PALM.clone().applyQuaternion(gq));
+      return { pos: handOrigin(gp, q), quat: q, grip: gv, trig: tv };
     });
     eye.copy(head); eyeQ.copy(hq);
   }
@@ -308,6 +322,8 @@
       rig.position.set(P.pos.x, P.pos.y - .5, P.pos.z); rig.rotation.set(0, P.yaw, 0);
       camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
       await renderer.xr.setSession(s);
+      // Quest: fixed foveated rendering (full detail where you look, less at the rim) — a large GPU saving
+      try { const l = s.renderState.baseLayer; if (l && 'fixedFoveation' in l) l.fixedFoveation = 1; } catch (e) {}
       ape.reset(rig); avatar.setHeadVisible(false); camera.layers.disable(avatar.HEAD_LAYER);
       s.addEventListener('end', () => {
         camera.getWorldPosition(head); P.pos.set(head.x, rig.position.y, head.z);
@@ -338,7 +354,7 @@
       const holding = [0, 1].map(i => sword.S.hands.some(h => h.i === i));
       const body = gait.update(Math.max(dt, 1e-3), P.pos, P.yaw, holding);
       const onSword = sword.handPoses();
-      const hands = body.hands.map((h, i) => onSword[i] ? { pos: onSword[i].pos, quat: onSword[i].quat.clone().multiply(fixQ[i]), grip: 1, trig: 1 } : h ? { pos: h.pos, quat: h.quat, grip: .75, trig: .75 } : null);
+      const hands = body.hands.map((h, i) => { if (onSword[i]) { const q = onSword[i].quat.clone().multiply(fixQ[i]); return { pos: handOrigin(onSword[i].pos, q), quat: q, grip: 1, trig: 1 }; } return h ? { pos: h.pos, quat: h.quat, grip: .75, trig: .75 } : null; });
       const camQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ'));
       avatar.pose(camera.position, camQ, hands, dt, body);
       if (third) {   // pull the camera back over the shoulder, without going through walls
@@ -369,7 +385,10 @@
   }
   if (!TEST) renderer.setAnimationLoop(now => {
     const dt = Math.min(.05, (now - last) / 1000); last = now;
-    frame(dt); renderer.render(scene, camera);
+    const P0 = window.__prof ? performance.now() : 0;
+    frame(dt);
+    if (P0) { const P1 = performance.now(); renderer.render(scene, camera); window.__prof.push([P1 - P0, performance.now() - P1, renderer.info.render.calls, renderer.info.render.triangles]); }
+    else renderer.render(scene, camera);
   });
 
   // test hooks

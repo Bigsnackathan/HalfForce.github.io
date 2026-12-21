@@ -41,6 +41,8 @@ function makeSword(scene, renderer, phys, opts) {
     for (const t of [.3, .75]) { const r = new THREE.Mesh(new THREE.TorusGeometry(.03, .005, 4, 14), M.leather); r.position.y = len * t; r.rotation.x = Math.PI / 2; r.scale.y = .55; g.add(r); }
   }
 
+  MONKEY.bake(obj); MONKEY.bake(scab);   // draw the sword and scabbard as one mesh per material
+
   /* ---------- physics body ---------- */
   const body = new C.Body({ mass: 1.4, collisionFilterGroup: phys.G.SWORD, collisionFilterMask: phys.G.STATIC | phys.G.DUMMY | phys.G.PIECE, linearDamping: .05, angularDamping: .2 });
   body.addShape(new C.Box(new C.Vec3(.022, (L.TIP - L.BLADE0) / 2, .006)), new C.Vec3(0, (L.TIP + L.BLADE0) / 2, 0));

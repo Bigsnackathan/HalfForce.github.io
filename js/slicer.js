@@ -130,7 +130,7 @@ const SLICER = (() => {
     for (const s of sides) { s.position.copy(part.position); s.quaternion.copy(part.quaternion); s.scale.copy(part.scale); }
     let hit = [0, 0];
     part.traverse(o => {
-      if (!o.isMesh) return;
+      if (!o.isMesh || o.userData.render) return;   // cut the detailed originals, not the merged copies drawn in their place
       // the mesh's geometry in the part's frame
       const m = new THREE.Matrix4().copy(inv).multiply(o.matrixWorld);
       const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(m);

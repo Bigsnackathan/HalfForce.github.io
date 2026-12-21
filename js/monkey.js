@@ -228,6 +228,52 @@ const MONKEY = (() => {
     return h;
   }
 
+  /* ---------- drawing cheaply ----------
+     Each part is built from many small closed solids (so the slicer can cap any of them). Drawn one by one that is
+     ~100 draw calls a monkey, twice over in VR (one per eye) plus the shadow pass. So each part also gets merged
+     "render" meshes, one per material, in the part's frame; the detailed originals stay in place, hidden, for the
+     slicer and for precise hits. The stuffing cores inside are never seen, so they are not drawn at all. Groups that
+     animate (fingers, thumb) are left alone. Call again after a cut to re-merge the new piece. */
+  function bake(part, skip) {
+    for (const o of part.children.filter(c => c.userData.render)) { part.remove(o); o.geometry.dispose(); }
+    part.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(part.matrixWorld).invert(), groups = new Map(), skipSet = new Set(skip || []);
+    const under = o => { for (let a = o; a && a !== part; a = a.parent) if (skipSet.has(a)) return true; return false; };
+    const stuffing = M && M.stuffing;
+    part.traverse(o => {
+      if (!o.isMesh || o.userData.render || under(o)) return;
+      if (o.material === stuffing || (o.material.userData && o.material.userData.fxSurf === 4)) { o.visible = false; o.userData.src = true; return; }
+      const k = o.material.uuid + '|' + o.layers.mask + '|' + (o.castShadow ? 1 : 0);
+      if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o);
+    });
+    for (const list of groups.values()) {
+      if (list.length < 2) { list[0].visible = true; continue; }
+      let n = 0; for (const o of list) n += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count;
+      const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2);
+      let at = 0; const m = new THREE.Matrix4(), nm = new THREE.Matrix3(), v = new V3();
+      for (const o of list) {
+        const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
+        m.copy(inv).multiply(o.matrixWorld); nm.getNormalMatrix(m);
+        const flip = m.determinant() < 0, pa = g.attributes.position, na = g.attributes.normal, ua = g.attributes.uv, c = pa.count;
+        for (let i = 0; i < c; i++) {
+          const j = flip ? (i % 3 === 1 ? i + 1 : i % 3 === 2 ? i - 1 : i) : i;   // a mirrored mesh: keep the faces outward
+          v.fromBufferAttribute(pa, j).applyMatrix4(m); P.set([v.x, v.y, v.z], (at + i) * 3);
+          if (na) { v.fromBufferAttribute(na, j).applyMatrix3(nm).normalize(); N.set([v.x, v.y, v.z], (at + i) * 3); }
+          if (ua) { U[(at + i) * 2] = ua.getX(j); U[(at + i) * 2 + 1] = ua.getY(j); }
+        }
+        if (g !== o.geometry) g.dispose();
+        at += c;
+        o.visible = false; o.userData.src = true;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+      geo.computeBoundingSphere();
+      const r = new THREE.Mesh(geo, list[0].material); r.userData.render = true; r.layers.mask = list[0].layers.mask;
+      r.castShadow = list[0].castShadow; r.receiveShadow = list[0].receiveShadow;
+      part.add(r);
+    }
+  }
+
   /* ---------- one monkey ---------- */
   function make(scene, renderer, opts) {
     opts = opts || {};
@@ -239,6 +285,7 @@ const MONKEY = (() => {
       handL: buildHand(M, -1), handR: buildHand(M, 1),
     };
     for (const k in P) { P[k].userData.part = k; root.add(P[k]); }
+    for (const k in P) if (!/^hand/.test(k)) bake(P[k]);
     const tv = new V3(), yAxis = new V3(0, 1, 0);
     const between = (obj, a, b, sideV) => {   // put a +y part from a to b, its x axis toward sideV
       const d = tv.copy(b).sub(a), L = d.length(); d.divideScalar(L || 1);
@@ -284,5 +331,5 @@ const MONKEY = (() => {
     const setLayer = (part, layer) => P[part].traverse(o => { if (o.isMesh) o.layers.set(layer); });
     return { root, P, pose, setLayer, D, M };
   }
-  return { make, D, materials, PROF };
+  return { make, D, materials, PROF, bake };
 })();
