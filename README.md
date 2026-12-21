@@ -7,7 +7,26 @@ A physics melee game for VR (Quest) and the browser, inspired by Half Sword. Bui
 ## The player
 A green monkey in a quilted gambeson (hood, lacing, belt, baldric, sword on the back), built to the reference sheet:
 head, torso, two arms with furry hands, no legs. In VR your head is the headset and the arms reach to your hands by IK.
-A mirror in the pit lets you see yourself; on desktop press **V** for third person.
+A mirror in the pit lets you see yourself; on desktop press **V** for third person. The same model is used in VR,
+third person, the mirror and for the training dummy (in first-person VR only your own head is hidden).
+
+The reference has no legs, so off VR the monkey **knuckle-walks**: each hand stays planted where it touched down
+(it does not slide), lifts only when the body has passed it, and the hands take turns. Landing spots are found on the
+real geometry, so the hands climb the stair tread by tread. The body bobs on each landing, sways onto the supporting
+hand, leans into speed and settles when you stop.
+
+## Training mode
+**TRAINING** puts you in the pit with one stationary dummy (the same monkey). It balances on its knuckles, shifts its
+weight, breathes and watches you; shove it hard enough and it falls as a jointed ragdoll.
+
+**The sword** rides in a scabbard on your back. In VR reach over your right shoulder and squeeze grip on the hilt to
+draw it; put the other hand on the grip to hold it two-handed (the blade lines up between your hands). Let go near the
+shoulder and it slides back into the scabbard; let go anywhere else and it drops, and you can pick it up again. On
+desktop **F** draws or sheathes, **click** swings, **E** shoves.
+
+A fast edge-on hit **cuts** the dummy: the mesh is split along the blade's plane at runtime and both sides are
+capped (stylized cotton stuffing, no anatomy). Pieces keep falling with physics and can be cut again (capped at 26
+pieces). **R**, the **X** button, or ringing the **bell** by the pit rebuilds the dummy and frees every cut mesh.
 
 ## Movement (VR)
 Gorilla Tag style, after Another Axiom's open-source GorillaLocomotion (MIT): no sticks. Your hands collide with
@@ -17,10 +36,15 @@ Collisions are exact (signed-distance shapes swept by sphere tracing): see `js/w
 
 ## Controls
 - **Desktop:** click to look · WASD move · Shift run · Space jump · V third person
-- **VR:** push off the ground and walls with your hands · right stick snap turn · grip/trigger close the hands
+- **Desktop (training):** F draw / sheathe · click swing · E shove · R reset the dummy
+- **VR:** push off the ground and walls with your hands · right stick snap turn · grip/trigger close the hands · grip over the right shoulder draws the sword · X resets the dummy
 - **Phone:** left thumb moves · right thumb looks · tap to jump
 
 ## Files
 - `js/arena.js` — the map (geometry merged by material, solids for walking)
 - `js/world.js` — walking collision (capsule vs boxes, steps, gravity)
-- `js/main.js` — renderer, light, player, VR session
+- `js/main.js` — renderer, light, player, VR session, training mode
+- `js/monkey.js` — the monkey model (parts, IK); `js/avatar.js` — the player's body
+- `js/gait.js` — procedural knuckle-walk; `js/gorilla.js` — VR locomotion
+- `js/phys.js` — cannon.js world; `js/sword.js` — sword, scabbard, grips, cutting; `js/dummy.js` — training dummy
+- `js/slicer.js` — runtime mesh cutting with capped faces

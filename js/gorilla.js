@@ -61,6 +61,7 @@ function makeGorilla(world, opts) {
     if (dt <= 0) return S.events;
     let head = getHead(t1).clone();
     if (!S.lastHead) { S.lastHead = head.clone(); S.lastRig.copy(rig.position); }
+    S.hands.forEach((h, i) => { if (!ctrls[i]) { h.ready = false; h.touching = h.was = false; } });   // a hand that's busy (or untracked) re-seats when it comes back
     S.hands.forEach((h, i) => {
       if (!h.ready && ctrls[i]) { target(h.last, ctrls[i], head); world.depenetrate(h.last, C.handR); h.ready = true; }
     });
