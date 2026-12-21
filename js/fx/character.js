@@ -90,9 +90,12 @@ FX.RagdollEffectIntegration = class {
       if (nrm.lengthSq() < 1e-9) return;
       nrm.normalize();
       const size = Math.sqrt(area / 3);
+      // the fresh face is wet with blood, pooling unevenly over it
+      const cc = this.ch.get(obj);
+      if (cc) for (let k = 0; k < 2; k++) cc.add(c.clone().addScaledVector(new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5), size * .5), null, size * FX.rand(.45, .8), 0, FX.rand(.4, .6), .8, 7);
       const E = this.pool.acquire(true); if (!E) return;
       E.obj = obj; E.body = ev.bodies ? ev.bodies[k] : null; E.lp.copy(c); E.ln.copy(nrm); E.size = size;
-      E.age = 0; E.life = FX.rand(1.6, 4) * Math.min(1.4, .6 + size * 6); E.tau = FX.rand(.6, 1.4); E.rate0 = FX.rand(55, 110) * Math.min(1.5, .5 + size * 8); E.acc = 0; E.phase = Math.random() * 6; E.run = FX.rand(.05, .25);
+      E.age = 0; E.life = FX.rand(3, 6) * Math.min(1.4, .6 + size * 6); E.tau = FX.rand(.6, 1.4); E.rate0 = FX.rand(90, 170) * Math.min(1.5, .5 + size * 8); E.acc = 0; E.phase = Math.random() * 6; E.run = FX.rand(.05, .25);
     });
   }
   update(dt) {

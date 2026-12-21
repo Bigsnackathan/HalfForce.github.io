@@ -39,10 +39,10 @@ FX.DynamicMaterialSystem = class {
         .replace('#include <common>', '#include <common>\nuniform mat4 uFxInv; varying vec3 vFxL;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvFxL = (uFxInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec4 uFxA[' + FX.STAIN_MAX + ']; uniform vec4 uFxB[' + FX.STAIN_MAX + ']; uniform vec4 uFxC[' + FX.STAIN_MAX + '];\nuniform int uFxN; uniform float uFxTime, uFxOct, uFxSurf; varying vec3 vFxL;\n' + FX.GLSL_NOISE)
-        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FX.SURFACE_GLSL);
+        .replace('#include <common>', '#include <common>\nuniform vec4 uFxA[' + FX.STAIN_MAX + ']; uniform vec4 uFxB[' + FX.STAIN_MAX + ']; uniform vec4 uFxC[' + FX.STAIN_MAX + '];\nuniform int uFxN; uniform float uFxTime, uFxOct, uFxSurf; uniform vec4 uAnA, uAnB, uAnC; varying vec3 vFxL;\n' + FX.GLSL_NOISE)
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FX.ANATOMY_GLSL + FX.SURFACE_GLSL);
     };
-    m.customProgramCacheKey = () => 'fxsurf1';
+    m.customProgramCacheKey = () => 'fxsurf2';
     this.orig.set(m, orig); this.clones++;
     return m;
   }
@@ -53,7 +53,8 @@ FX.SURFACE_GLSL = `
 {
   float mb = 0., md = 0., ms = 0., wet = 0., rim = 0.;
   // fabric wicks (ragged, spreading edge); leather, fur and steel hold a cleaner edge
-  float spread = uFxSurf < .5 || uFxSurf > 3.5 ? 1. : .55;
+  bool absorb = uFxSurf < .5 || (uFxSurf > 3.5 && uFxSurf < 6.5);   // cloth, stuffing, felt soak it up; the rest hold a film
+  float spread = absorb ? 1. : .55;
   for (int i = 0; i < ${FX.STAIN_MAX}; i++) {
     if (i >= uFxN) break;
     vec4 A = uFxA[i]; vec3 d = vFxL - A.xyz; float r = A.w, dd = dot(d, d);
@@ -73,7 +74,7 @@ FX.SURFACE_GLSL = `
       m = max(m, step(.86 - .12 * C.w, s) * (1. - smoothstep(1., 1.9, dist)));
     }
     m *= C.z;
-    if (C.x < .5) { float w = exp(-age / (uFxSurf < .5 || uFxSurf > 3.5 ? 45. : 70.)); mb = max(mb, m); wet = max(wet, m * w); rim = max(rim, m * (1. - smoothstep(.55, .95, dist)) * smoothstep(.75, 1.0, dist + (n - .5) * .3)); }
+    if (C.x < .5) { float w = exp(-age / (absorb ? 45. : (uFxSurf > 6.5 ? 240. : 70.))); mb = max(mb, m); wet = max(wet, m * w); rim = max(rim, m * (1. - smoothstep(.55, .95, dist)) * smoothstep(.75, 1.0, dist + (n - .5) * .3)); }
     else if (C.x < 1.5) md = max(md, m * (.55 + .45 * fxN(vFxL * 160.)));
     else ms = max(ms, m * exp(-age / 30.));
   }
@@ -81,11 +82,11 @@ FX.SURFACE_GLSL = `
     float w = mb > 0. ? clamp(wet / mb, 0., 1.) : 0.;
     vec3 bc = mix(vec3(.06, .008, .006), vec3(.26, .006, .005), w);
     float lum = dot(diffuseColor.rgb, vec3(.3, .59, .11));
-    if (uFxSurf < .5 || uFxSurf > 3.5) {          // cloth, stuffing, felt: soaked in, the weave still shows through
+    if (absorb) {                                  // cloth, stuffing, felt: soaked in, the weave still shows through
       diffuseColor.rgb = mix(diffuseColor.rgb, bc * (.45 + lum * 1.1), mb * .93);
       diffuseColor.rgb *= 1. - rim * (1. - w) * .35;   // dried blood leaves a darker tide line
       roughnessFactor = mix(roughnessFactor, mix(.97, .5, w), mb);
-    } else if (uFxSurf < 2.5) {                    // leather, fur: a film on top
+    } else if (uFxSurf < 2.5 || uFxSurf > 6.5) {   // leather, fur, a cut face: a film on top
       diffuseColor.rgb = mix(diffuseColor.rgb, bc, mb * .85);
       roughnessFactor = mix(roughnessFactor, mix(.6, .14, w), mb);
     } else {                                       // steel: the film hides the metal
@@ -102,11 +103,11 @@ FX.SURFACE_GLSL = `
 FX.ClothingMaterialController = class {
   constructor(renderer) {
     const M = MONKEY.materials(renderer);
-    // 0 fabric · 1 leather · 2 fur · 3 metal · 4 stuffing · 5 glossy (eyes, teeth) · 6 felt
-    this.map = new Map([[M.quilt, 0], [M.leather, 1], [M.fur, 2], [M.steel, 3], [M.iron, 3], [M.stuffing, 4],
+    // 0 fabric · 1 leather · 2 fur · 3 metal · 4 stuffing · 5 glossy (eyes, teeth) · 6 felt · 7 cut flesh
+    this.map = new Map([[M.quilt, 0], [M.leather, 1], [M.fur, 2], [M.steel, 3], [M.iron, 3], [M.stuffing, 4], [M.flesh, 7],
       [M.eye, 5], [M.pupil, 5], [M.tooth, 5], [M.tongue, 5], [M.mouth, 5], [M.felt, 6], [M.feltDark, 6], [M.cord, 6], [M.bandB, 0], [M.bandR, 0], [M.bandO, 0]]);
     // how each surface takes a mark: radius multiplier (cloth wicks), and whether wet blood rubs off it onto others
-    this.resp = { 0: { r: 1.25, transfer: .6 }, 1: { r: .85, transfer: 1 }, 2: { r: .95, transfer: .9 }, 3: { r: .8, transfer: 1 }, 4: { r: 1.4, transfer: .5 }, 5: { r: .8, transfer: 1 }, 6: { r: 1.15, transfer: .6 } };
+    this.resp = { 0: { r: 1.25, transfer: .6 }, 1: { r: .85, transfer: 1 }, 2: { r: .95, transfer: .9 }, 3: { r: .8, transfer: 1 }, 4: { r: 1.4, transfer: .5 }, 7: { r: 1, transfer: 1 }, 5: { r: .8, transfer: 1 }, 6: { r: 1.15, transfer: .6 } };
   }
   surfOf(m) {
     if (this.map.has(m)) return this.map.get(m);
@@ -122,7 +123,8 @@ FX.SurfaceEffectController = class {
   constructor(group, dms, clothing, Q, info) {
     this.group = group; this.dms = dms; this.clothing = clothing; this.Q = Q; this.info = info || {};
     const S = FX.STAIN_MAX, v4 = () => Array.from({ length: S }, () => new THREE.Vector4());
-    this.U = { uFxInv: { value: new THREE.Matrix4() }, uFxA: { value: v4() }, uFxB: { value: v4() }, uFxC: { value: v4() }, uFxN: { value: 0 } };
+    this.U = { uFxInv: { value: new THREE.Matrix4() }, uFxA: { value: v4() }, uFxB: { value: v4() }, uFxC: { value: v4() }, uFxN: { value: 0 },
+      uAnA: { value: new THREE.Vector4() }, uAnB: { value: new THREE.Vector4() }, uAnC: { value: new THREE.Vector4() } };
     this.stains = []; this.clones = new Map(); this.meshes = [];
     this.adopt(group);
     this.update();
@@ -181,7 +183,9 @@ FX.SurfaceEffectController = class {
     for (const s of this.stains) if (s.kind === 0) { const d = s.c.distanceTo(local) / s.r; if (d < 1.1) w = Math.max(w, s.str * Math.exp(-(now - s.birth) / 30) * (1 - d / 1.1)); }
     return w;
   }
-  copyFrom(other) { this.stains = other.stains.map(s => Object.assign({}, s, { c: s.c.clone(), dir: s.dir.clone() })); this.upload(); }
+  // what is inside this part (for its cut faces): see FX.anatomyFor
+  setAnatomy(an) { if (!an) return; this.U.uAnA.value.copy(an[0]); this.U.uAnB.value.copy(an[1]); this.U.uAnC.value.copy(an[2]); }
+  copyFrom(other) { for (const k of ['uAnA', 'uAnB', 'uAnC']) this.U[k].value.copy(other.U[k].value); this.stains = other.stains.map(s => Object.assign({}, s, { c: s.c.clone(), dir: s.dir.clone() })); this.upload(); }
   clear() { this.stains.length = 0; this.upload(); }
   setCap() { while (this.stains.length > this.Q.stains) this.stains.shift(); this.upload(); }
   // give the meshes their original materials back and free the clones
@@ -191,3 +195,69 @@ FX.SurfaceEffectController = class {
     this.clones.clear();
   }
 };
+
+/* What is inside each part, in the part's own frame (worked out once from the part's bounds; both halves of a cut
+   share the frame, so every later cut through them shows the same body). Types: 0 arm, 1 hand, 2 head, 3 torso half.
+   Returns [A, B, C] for the shader: arm/hand A = bone end + type, B = other end + outer radius, C.x = bone radius;
+   head A = centre + type, B.w = radius; torso A = (midline x, -, centre z, type), B = (spine x, -, spine z, half width),
+   C = (depth scale, rib spacing). */
+FX.anatomyFor = (name, box) => {
+  const V4 = THREE.Vector4, c = new THREE.Vector3(), s = new THREE.Vector3(); box.getCenter(c); box.getSize(s);
+  if (/^head/.test(name)) return [new V4(c.x, c.y, c.z, 2), new V4(0, 0, 0, Math.min(s.x, s.y, s.z) / 2), new V4()];
+  if (/^torso/.test(name)) {
+    const mid = Math.abs(box.min.x) < Math.abs(box.max.x) ? box.min.x : box.max.x, R = s.x, hd = s.z / 2;
+    return [new V4(mid, 0, c.z, 3), new V4(mid, 0, c.z + hd * .62, R), new V4(R / hd, .034, 0, 0)];
+  }
+  // a limb: the bone runs down its long axis
+  const ax = s.x >= s.y && s.x >= s.z ? 'x' : s.y >= s.z ? 'y' : 'z', o = ['x', 'y', 'z'].filter(k => k !== ax);
+  const a = c.clone(), b = c.clone(); a[ax] -= s[ax] * .42; b[ax] += s[ax] * .42;
+  const R = Math.min(s[o[0]], s[o[1]]) / 2, hand = /^hand/.test(name);
+  return [new V4(a.x, a.y, a.z, hand ? 1 : 0), new V4(b.x, b.y, b.z, R), new V4(R * (hand ? .2 : .24), 0, 0, 0)];
+};
+
+/* A cut face: the cross-section through the body, layer by layer, by distance in the part's frame.
+   Overwrites the base colour of cut-face pixels only (uFxSurf 7); stains (wet blood) are laid over it after. */
+FX.ANATOMY_GLSL = `
+if (uFxSurf > 6.5) {
+  vec3 p = vFxL, col = vec3(.4, .03, .03); float rough = .3, T = uAnA.w;
+  float n = fxN(p * 95.), n2 = fxN(p * 300.), cell = fxN(p * 150.);
+  float fascia = 1. - smoothstep(0., .025, abs(cell - .5));                 // pale sheaths between muscle bundles
+  vec3 muscle = mix(mix(vec3(.11, .004, .006), vec3(.24, .016, .016), n2 * n2 + .3 * n), vec3(.36, .2, .17), fascia * .3);
+  vec3 fat = vec3(.62, .46, .16) * (.8 + .25 * n2), boneC = vec3(.70, .63, .48) * (.84 + .16 * n2);
+  vec3 skin = vec3(.30, .19, .17), pad = vec3(.86, .83, .76) * (.78 + .22 * step(.45, fract(n * 3. + p.y * 120.)));
+  if (T < 1.5) {                                                            // arm or hand
+    vec3 a = uAnA.xyz, ab = uAnB.xyz - a; float h = clamp(dot(p - a, ab) / dot(ab, ab), 0., 1.);
+    float d = length(p - a - ab * h) / uAnB.w + (n - .5) * .03, br = uAnC.x / uAnB.w;
+    if (T > .5) {                                                           // hand: small bones in a block of muscle under the fur
+      float bn = fxN(p * 130.);
+      col = d > .93 ? vec3(.05, .17, .035) * (.8 + .4 * n2) : bn > .8 ? boneC : muscle; rough = d > .93 ? .55 : .3;
+    }
+    else if (d < br * .55) { col = mix(vec3(.14, .01, .008), vec3(.3, .07, .03), n2); rough = .45; }
+    else if (d < br) { col = boneC; rough = .45; }
+    else if (d < (T > .5 ? .86 : .7)) { col = muscle; rough = .3; }
+    else if (d < (T > .5 ? .9 : .78)) { col = fat; rough = .4; }
+    else if (T > .5 || d < .84) { col = T > .5 ? vec3(.05, .17, .035) * (.8 + .4 * n2) : skin; rough = .55; }
+    else { col = pad; rough = .95; }
+  } else if (T < 2.5) {                                                     // head: hood, skin, skull, brain
+    float d = length(p - uAnA.xyz) / uAnB.w + (n - .5) * .03;
+    if (d > .93) { col = pad; rough = .95; }
+    else if (d > .89) { col = skin; rough = .55; }
+    else if (d > .76) { col = boneC * (d > .8 && d < .85 ? .82 : 1.); rough = .45; }   // skull: two tables and the spongy layer between
+    else if (d > .73) { col = vec3(.25, .02, .02); rough = .3; }             // the membranes
+    else { float g = fxN(p * 70.); float sulc = 1. - smoothstep(0., .06, abs(g - .5)); col = mix(vec3(.22, .10, .10), vec3(.30, .16, .15), n2) * (1. - sulc * .55); if (d < .3) col = mix(col, vec3(.36, .3, .26), .45); rough = .3; }
+  } else {                                                                  // torso half
+    vec2 q = vec2(p.x - uAnA.x, (p.z - uAnA.z) * uAnC.x); float d = length(q) / uAnB.w + (n - .5) * .03;
+    float sp = length(vec2(p.x - uAnB.x, (p.z - uAnB.z) * uAnC.x)) / uAnB.w;
+    float rib = step(fract(p.y / uAnC.y + atan(q.y, q.x) * .9 + .3 * n), .38);   // ribs slope: a cut crosses them as arcs
+    if (d > .92) { col = pad; rough = .95; }
+    else if (d > .88) { col = skin; rough = .55; }
+    else if (d > .84) { col = fat; rough = .4; }
+    else if (sp < .07) { col = vec3(.86, .76, .72); rough = .4; }            // spinal cord
+    else if (sp < .17) { col = boneC; rough = .45; }                         // vertebra
+    else if (d > .66) { col = muscle; rough = .25; }
+    else if (d > .58) { col = rib > .5 ? boneC : muscle * .8; rough = .4; }  // ribs and the muscle between them
+    else { float o = fxN(p * 40.); col = mix(mix(vec3(.16, .01, .025), vec3(.36, .12, .14), o), vec3(.10, .018, .01), smoothstep(.45, .65, fxN(p * 22. + 4.))); rough = .22; }   // organs
+  }
+  diffuseColor.rgb = col; roughnessFactor = rough; metalnessFactor = 0.;
+}
+`;

@@ -45,7 +45,8 @@ relative velocity, the two bodies, their materials and the impact energy) and wh
 - **Cloth, leather, fur and steel** take marks in each part's own 3D frame (no UVs, no seams, no stretching): quilted
   linen soaks blood up and keeps its weave, leather and fur hold a glossy film, steel loses its shine. Marks follow the
   stance, your hands and the ragdoll, survive being cut in two, and rub off onto the floor or a hand while wet.
-- **Cut faces** bleed for a few seconds from emitters that ride on the tumbling pieces; blood runs down whichever way is
+- **Cut faces** show an anatomical cross-section drawn procedurally per body part (padding, skin, fat, muscle
+  bundles, bone and marrow; skull and brain; ribs, spine and organs), wet with blood. They bleed for a few seconds from emitters that ride on the tumbling pieces; blood runs down whichever way is
   down; stuffing fibres drift and settle.
 - Ringing the bell (or R / X) rebuilds the dummy and cleans your body and the sword; marks on the yard fade on their own.
 - **Quest 3S:** three instanced draw calls for all particles, one for all yard marks, fixed pools (no allocation while

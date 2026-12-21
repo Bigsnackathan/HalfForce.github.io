@@ -3,7 +3,7 @@
 
      sword → dummy      a spray from the struck side, thrown the way the blade was moving; a scuff where it landed;
                         blood on the blade at the point of contact
-     cut                bursts both ways off the cut plane and along the stroke, stuffing fibres, a smear along the
+     cut                bursts both ways off the cut plane and along the stroke, bits of tissue, padding fibres, a smear along the
                         blade; both halves keep their marks and their cut faces bleed (RagdollEffectIntegration)
      dummy → yard       dust (dirt), grit (stone), a scuff on the floor, dirt on the cloth that hit it, and if that
                         cloth was wet, a smear of blood left behind on the floor
@@ -28,6 +28,7 @@ function makeFX(o) {
   const pal = {
     blood: [C(.30, .008, .006), C(.14, .003, .003)],
     fluff: [C(.80, .76, .66), C(.95, .93, .88)],
+    gib: [C(.30, .02, .02), C(.55, .12, .10)],
     spark: [C(1, .5, .12), C(1, .78, .35)],
     splinter: [C(.40, .28, .16), C(.58, .43, .27)],
     dust: { dirt: [C(.40, .33, .25), C(.55, .47, .37)], stone: [C(.45, .43, .40), C(.60, .58, .55)], wood: [C(.32, .24, .15), C(.45, .35, .24)] },
@@ -109,7 +110,8 @@ function makeFX(o) {
       ps.spawn('blood', ev.pos, { count: 22 + 40 * I, dir: d, spread: .85, speed: [.4, 1.8 + 3 * I], size: [.0007, .0055], inherit, colors: pal.blood, jitter: .02, min: 8 });
     }
     ps.spawn('blood', ev.pos, { count: 8 + 10 * I, dir: swing, spread: .35, speed: [1.5, 2.5 + 2.5 * I], size: [.0015, .004], inherit, colors: pal.blood });
-    ps.spawn('fluff', ev.pos, { count: 10 + 22 * I, dir: t.up, spread: 1.5, speed: [.3, 1.4 + I], size: [.003, .009], colors: pal.fluff, jitter: .04, min: 4 });
+    ps.spawn('gib', ev.pos, { count: 6 + 14 * I, dir: swing, spread: 1.1, speed: [.6, 2 + 2 * I], size: [.003, .009], inherit, colors: pal.gib, jitter: .03, min: 3 });
+    ps.spawn('fluff', ev.pos, { count: 4 + 8 * I, dir: t.up, spread: 1.5, speed: [.3, 1.2 + I], size: [.003, .008], colors: pal.fluff, jitter: .04 });
     // the blade wears the cut: a smear along its edge where it went through
     markBlade(ev.pos, 2.2, .016 + .01 * I, 1, .5);
     ragdoll.onCut(ev);
@@ -146,6 +148,7 @@ function makeFX(o) {
 
   /* ---------- particles meeting surfaces ---------- */
   ps.onLand = (P, h, vn) => {
+    if (P.type === 'gib') { env.add(0, h.pos.clone().addScaledVector(h.n, -P.r), h.n, null, P.r * FX.rand(4, 7), P.r * FX.rand(4, 7), h.mat, .9, ps.camPos); return; }
     if (P.type !== 'blood') return;
     const vt = tangent(P.v, h.n, t.a), ts = vt.length();
     let s = Math.max(.006, P.r * (6 + Math.max(0, vn) * 2)) * FX.rand(.85, 1.2);
@@ -173,7 +176,10 @@ function makeFX(o) {
   function update(dt, camPos) {
     const t0 = performance.now();
     time += dt; dms.update(time);
-    if (o.dummy.mk !== dummyMk) { dummyMk = o.dummy.mk; ch.attachMonkey(dummyMk, 'dummy'); ragdoll.clear(); }
+    if (o.dummy.mk !== dummyMk) {
+      dummyMk = o.dummy.mk; ch.attachMonkey(dummyMk, 'dummy'); ragdoll.clear();
+      for (const k in dummyMk.P) ch.get(dummyMk.P[k]).setAnatomy(FX.anatomyFor(k, SLICER.localBox(dummyMk.P[k])));
+    }
     // desktop knuckle-walk: each hand landing is a plant on the yard
     if (o.gait && o.desktop && o.desktop()) o.gait.H.forEach((h, i) => {
       if (gaitWas[i] > 0 && h.swing === 0) {

@@ -10,6 +10,7 @@
 FX.PTYPES = {
   // g: gravity scale · cd: drag (×1/r) · life [s] · land: what happens on a surface · mesh: lit or glow
   blood: { g: 1, cd: .00055, life: [3, 5], land: 'mark', mesh: 0, stretch: .055, bounce: 0 },
+  gib: { g: 1, cd: .0003, life: [12, 20], land: 'rest', mesh: 0, stretch: 0, bounce: 0, wetMark: 1 },
   fluff: { g: .2, cd: .012, life: [6, 11], land: 'rest', mesh: 0, stretch: 0, bounce: 0, flutter: 2.2 },
   dust: { g: .08, cd: .02, life: [.5, 1.3], land: 'die', mesh: 0, stretch: 0, bounce: 0, flutter: .6, shrink: 1 },
   grit: { g: 1, cd: .0004, life: [1, 2], land: 'bounce', mesh: 0, stretch: 0, bounce: .35 },

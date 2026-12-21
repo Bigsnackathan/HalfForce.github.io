@@ -5,7 +5,8 @@
    It is built as nine parts, each its own group in world space so physics can take any of them over:
      head, torsoL, torsoR, upperL, upperR, foreL, foreR, handL, handR
    Every visible volume is a closed solid (or is marked as a thin shell), so the slicer can cut any part and cap the cut
-   cleanly. Inside each part is a core of stuffing: cut faces show stylized cotton wadding and felt, not anatomy.
+   cleanly. Cut faces get the `flesh` material, which the effects system draws as an anatomical cross-section
+   (padding, skin, fat, muscle, bone, marrow; skull and brain; ribs, spine and organs) — see js/fx/materials.js.
    Frames: the monkey faces -z, +x is his right. */
 const MONKEY = (() => {
   const V3 = THREE.Vector3, Q = THREE.Quaternion;
@@ -38,6 +39,7 @@ const MONKEY = (() => {
       iron: std({ color: 0x3a3836, roughness: .45, metalness: .8 }),
       bandB: std({ color: 0x2f6fb7, roughness: .7 }), bandR: std({ color: 0xc23a2c, roughness: .7 }), bandO: std({ color: 0xe0902a, roughness: .7 }),
       stuffing: std({ map: stuffT, roughness: 1, color: 0xffffff }),
+      flesh: std({ color: 0xffffff, roughness: .35 }),   // cut faces: the cross-section is drawn by the effects shader
     };
     M.stuffing.color.setRGB(1, 1, 1);
     return M;
