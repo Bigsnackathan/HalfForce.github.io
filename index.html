@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#16120e">
+<title>HALF FORCE</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 fill=%22%2316120e%22/%3E%3Cpath d=%22M30 6h4v38h8v4h-8v10h-4V48h-8v-4h8z%22 fill=%22%23e9dfc9%22/%3E%3Cpath d=%22M30 6h4v14h-4z%22 fill=%22%23b3261e%22/%3E%3C/svg%3E">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #16120e; font-family: Georgia, 'Times New Roman', serif; color: #efe6d4; }
+  canvas { display: block; touch-action: none; }
+  .gone { display: none !important; }
+  #title { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    background: radial-gradient(ellipse at center, rgba(20,15,10,.35), rgba(12,9,6,.85)); }
+  #title h1 { margin: 0; font-size: clamp(44px, 9vw, 96px); letter-spacing: .14em; font-weight: 700; color: #f1e7d2; text-shadow: 0 3px 0 #5b1a14, 0 8px 30px rgba(0,0,0,.6); }
+  #title h1 span { color: #b3261e; }
+  #title p { margin: 0 0 8px; opacity: .75; font-style: italic; text-align: center; padding: 0 20px; }
+  .btns { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+  button { font: 700 18px Georgia, serif; letter-spacing: .12em; padding: 14px 30px; border: 2px solid #b3261e; background: #2a1d14; color: #f1e7d2; cursor: pointer; border-radius: 3px; }
+  button:hover { background: #3a2619; }
+  #vr { background: #b3261e; }
+  #keys { margin-top: 10px; font: 13px/1.7 ui-monospace, monospace; opacity: .6; text-align: center; }
+  #hud { position: fixed; left: 14px; bottom: 12px; font: 12px ui-monospace, monospace; opacity: .7; pointer-events: none; text-shadow: 0 1px 2px #000; }
+  #ver { position: fixed; right: 12px; bottom: 10px; font: 11px ui-monospace, monospace; opacity: .5; }
+</style>
+</head>
+<body>
+<div id="title">
+  <h1>HALF <span>FORCE</span></h1>
+  <p>The Yard — a walled fighting yard. Walk it, climb to the gallery, get the measure of the pit.</p>
+  <div class="btns"><button id="play">PLAY</button><button id="vr" class="gone">ENTER VR</button></div>
+  <div id="keys">WASD move · mouse look · shift run · space jump<br>VR: left stick walk (click to run) · right stick snap turn · A jump<br>Phone: left thumb moves · right thumb looks · tap to jump</div>
+</div>
+<div id="hud" class="gone">THE YARD</div>
+<div id="ver"></div>
+<script src="vendor/three.min.js"></script>
+<script src="js/world.js?v=0.1.0"></script>
+<script src="js/arena.js?v=0.1.0"></script>
+<script src="js/main.js?v=0.1.0"></script>
+</body>
+</html>
