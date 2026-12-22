@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.20.1';
+  const VERSION = '0.21.0';
   const TEST = DEV && location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -344,7 +344,7 @@
   function note(f, len, vol, type, att, delay) { const a = actx; if (!a) return; const t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain(); o.type = type || 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + (att || .01)); g.gain.exponentialRampToValueAtTime(.0005, t + len); o.connect(g).connect(a.out); o.start(t); o.stop(t + len + .02); }
   const inVR = () => renderer.xr.isPresenting || !!(DEV && window.__hfForceVR), wardrobe = WEAR.wardrobe(scene, avatar);
   function setting(k, v) { const s = BANK.S.set; if (k) { s[k] = v; BANK.save(); } if (actx) actx.out.gain.value = Math.pow(s.vol / 8, 1.6); fx.ps.amount = s.blood; if (sun.castShadow !== s.shade) { sun.castShadow = s.shade; renderer.shadowMap.needsUpdate = true; } }
-  const menu = makeMenu({ party: () => party, scene, avatar, renderer, state: () => ({ vr: inVR(), eye: inVR() ? eye : camera.position, level: realm.level }), act(what, v) {
+  const menu = makeMenu({ party: () => party, voice: () => voice, scene, avatar, renderer, state: () => ({ vr: inVR(), eye: inVR() ? eye : camera.position, level: realm.level }), act(what, v) {
     const S = BANK.S; if (what === 'tick') { metalFX(.12, 2600, .015); return; } if (what === 'tap') { buzz(bySide('left'), .5, 30); buzz(bySide('right'), .5, 30); return; }
     if (what === 'click') { metalFX(.35, 1700, .03); buzz(bySide('right'), .35, 18); return; } if (what === 'opened') { sound.take(); for (const k in keys) keys[k] = false; gunTrig = 0; if (document.pointerLockElement) document.exitPointerLock(); return; } if (what === 'closed') { if (!inVR() && started && !touchMode && el.requestPointerLock) try { const p = el.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} return; }
     if (what === 'no') { sound.no(); return; } if (what === 'named') { sound.coin('o'); court.apply(); return; }
@@ -357,6 +357,7 @@
       if (what === 'lock') { OWNER.forget().then(async () => { S.name = 'Gambo'; court.apply(); await BANK.honest(); BANK.save(); realm.arm(); sidearm(); menu.page('set'); court.say('Locked', 'the code is needed again here', false, 4); }); return; }
       if (what === 'enter') { menu.set(false); court.enter(); return; } if (what === 'foe') { foe(v); return; }
     }
+    if (what === 'voice') { if (v[0] === 'mic') { audio(); voice.on(v[1]); } else if (v[0] === 'hush') voice.hush(v[1]); else if (v[0] === 'ptt') { S.set.ptt = v[1]; BANK.save(); } else if (v[0] === 'vol') { S.set.voice = Math.max(0, Math.min(10, v[1])); BANK.save(); } menu.redraw(); micSign(); return; }
     if (what === 'net') { const N = party.net; if (v[0] === 'quick') N.quick(); else if (v[0] === 'make') N.create(v[1]); else if (v[0] === 'join') N.join(v[1], v[2]); else if (v[0] === 'leave') N.leave(); else if (v[0] === 'friend') party.befriend(v[1]); else if (v[0] === 'block') N.block(v[1].p); else if (v[0] === 'unfriend') { S.friends = S.friends.filter(f => f.k !== v[1]); BANK.save(); N.friends(); } return; }
     if (what === 'arm' || what === 'carry') { S[what] = v; BANK.save(); gunJob = null; realm.arm(); sound.take(); } else if (what === 'sidearm') { S.sidearm = v; BANK.save(); sidearm(); }
     else if (what === 'wear') { const d = WEAR.by[v]; if (!S.wear[v]) { if (!BANK.pay(d.coin, d.cost)) { sound.no(); return; } S.wear[v] = 1; S.on[d.slot] = v; sound.coin(d.coin); } else { S.on[d.slot] = S.on[d.slot] === v ? null : v; sound.take(); } BANK.save(); realm.dress(); }
@@ -375,7 +376,14 @@
   const realm = makeRealm({ court: () => court, scene, camera, rig, renderer, market, bank: BANK, dummy, rip, avatar, sword, gun, props, wardrobe, sun, sunDir: map.sunDir, yard: yardObjs, P, ape, snd: sound, buzz: ripBuzz, vr: inVR, started: () => started, menu, reset: () => { if (party.live) return; dummy.reset(); rip.clear(); }, party: () => party, gate: new V3(0, .85, map.bounds.Z - .15), armed: () => fx.emit({ type: 'redress', obj: sword.obj }) });
   sidearm(); setting();
   /* ---------- other people (party.js) ---------- */
-  party = makeParty({ scene, camera, renderer, world, phys, dummy, props, sword, gun, avatar, fx, market, bank: BANK, snd: sound, buzz: ripBuzz, vr: inVR, started: () => started, drawing: () => !!drawT, eye: () => inVR() ? eye : camera.position, realm: () => realm, court: () => court, menu: () => menu, put: (p, y) => { push.set(0, 0, 0); lastBody.y = -50; realm.put(p, y); if (!inVR()) gait.reset(); }, fresh: () => { dummy.reset(); rip.clear(); },
+  // voices, and what the walls do to them
+  const voice = makeVoice({ ctx: () => actx, world, eye: () => inVR() ? eye : camera.position, look: () => { camera.updateMatrixWorld(); return camera.getWorldQuaternion(ears); }, vr: inVR, net: () => party.net, get foes() { return party.foes; }, set: () => BANK.S.set, save: () => BANK.save(), dead: () => party.dead, level: () => realm.level, typing: () => !!menu.typing, changed: q => { menu.redraw(); micSign(); if (!q) party.tell(); } }), ears = new THREE.Quaternion();
+  let signed = ''; function micSign() {   // what the microphone is doing, in words
+    const m = voice.mic, on = BANK.S.set.mic, bad = on && voice.why(), t = $('voice'), room = !!party.net.room, k = [on, m.state, voice.live(), m.talk > 0, room, inVR(), BANK.S.set.ptt].join(); if (k === signed) return; signed = k; t.textContent = bad || (on ? m.state === 'asking' ? 'ASKING FOR THE MICROPHONE…' : 'VOICE CHAT: ON' : 'VOICE CHAT: OFF'); t.classList.toggle('on', on && !bad); t.classList.toggle('bad', !!bad);
+    const e = $('mic'); e.classList.toggle('gone', !room || inVR()); e.classList.toggle('live', m.talk > 0); e.classList.toggle('off', !on || !!bad || !m.track); e.lastElementChild.textContent = bad || (!on || !m.track ? 'Voice off (B)' : BANK.S.set.ptt ? voice.live() ? 'Talking' : 'Hold B to talk' : 'Voice on (B)');
+  }
+  $('voice').onclick = () => { audio(); voice.on(!BANK.S.set.mic); }; setTimeout(micSign, 0);
+  party = makeParty({ voice: () => voice, scene, camera, renderer, world, phys, dummy, props, sword, gun, avatar, fx, market, bank: BANK, snd: sound, buzz: ripBuzz, vr: inVR, started: () => started, drawing: () => !!drawT, eye: () => inVR() ? eye : camera.position, realm: () => realm, court: () => court, menu: () => menu, put: (p, y) => { push.set(0, 0, 0); lastBody.y = -50; realm.put(p, y); if (!inVR()) gait.reset(); }, fresh: () => { dummy.reset(); rip.clear(); },
     shove: v => { if (inVR()) { ape.S.vel.add(v); if (ape.S.vel.length() > 16) ape.S.vel.setLength(16); } else { push.x += v.x; push.z += v.z; if (v.y > .3) { P.vy = Math.max(P.vy, 0) + v.y; P.onGround = false; } } }, vault: v => { if (inVR()) ape.S.vel.add(v); },
     hold: d => { const v = d.clone().multiplyScalar(9); if (v.length() > 9) v.setLength(9); if (inVR()) ape.S.vel.copy(v); else { held = true; push.set(v.x, 0, v.z); P.vy = v.y; P.onGround = false; } },
     nudge: (x, z) => { if (!inVR()) { P.pos.x += x; P.pos.z += z; world.collide(P.pos, R * Math.min(2.2, POW.size), H * POW.size); return; } camera.getWorldPosition(head); const m = world.slide(head, new V3(x, 0, z), .15 * POW.size, 1, 3).pos.sub(head); rig.position.x += m.x; rig.position.z += m.z; rig.updateMatrixWorld(true); },
@@ -591,6 +599,11 @@
     if (vr) { rig.position.x += a.x - b.x; rig.position.z += a.z - b.z; rig.position.y = y - off * k; rig.updateMatrixWorld(true); ape.reset(rig); }
   }
 
+  // everyone's eyes and mouths but the other players' (party.js does those)
+  function faces(dt) {
+    avatar.mk.face.update(dt, { talk: voice.mic.talk > 0 ? voice.mic.level : -1 }); if (dummy.mode !== 'gone') dummy.mk.face.update(dt, { dead: party.live || dummy.blood >= 1 || (dummy.mode !== 'stand' && !!realm.life && realm.life.dead), out: dummy.mode !== 'stand' });
+  }
+
   /* ---------- loop ---------- */
   let last = performance.now(), scoped = false;
   function frame(dt) {
@@ -633,15 +646,15 @@
       }
     }
     { const s = !vr && zoomed && gun.long && gun.kind.zoom && gunADS > .7 && gun.S.where === 'hand'; if (s !== scoped) { scoped = s; $('scope').classList.toggle('gone', !s); avatar.root.visible = !s; } if (s) gun.obj.visible = false; }   // (the eye at the scope sees only through it)
-    sword.update(dt, avatar.torsoPos, avatar.torsoQuat, dummy); wardrobe.update(dt); court.update(dt); GUARD.update(); if (!vr && party.grabs[1]) party.carry(1, carryAt().pos, dt); party.update(dt, vr ? vrFree : null);
+    sword.update(dt, avatar.torsoPos, avatar.torsoQuat, dummy); wardrobe.update(dt); court.update(dt); GUARD.update(); voice.update(dt); micSign(); if (!vr && party.grabs[1]) party.carry(1, carryAt().pos, dt); party.update(dt, vr ? vrFree : null);
     { const v = !party.dead; if (sword.scab.visible !== v || !v) { sword.scab.visible = sword.obj.visible = wardrobe.root.visible = v; if (!v) gun.obj.visible = false; } }   // (dead: nothing of yours is left standing)
-    menuOn = menu.update(dt, vr ? handVR[1] : null); realm.update(dt, vr ? eye : camera.position, vr ? handVR.map((h, i) => h && !(i && menuOn) ? h : null) : null, menu.open && !vr);
+    faces(dt); menuOn = menu.update(dt, vr ? handVR[1] : null); realm.update(dt, vr ? eye : camera.position, vr ? handVR.map((h, i) => h && !(i && menuOn) ? h : null) : null, menu.open && !vr);
     // the bell: a hand or the blade touching it stands the dummy up again
     const near = p => p && p.distanceTo(BELL) < .13;
     if ((vr && vrHands.some(h => h && near(h.pos))) || sword.S.blade.some(near)) ring();
     // hits on the dummy: a thump, and a buzz in the hands holding the sword
     for (const ev of dummy.events.splice(0)) {
-      realm.note(ev);
+      realm.note(ev); if (ev.wound || ev.shot || ev.stab || ev.speed > .8) dummy.mk.face.wince();
       const buzzAll = (a, ms) => { if (vr) sword.S.hands.forEach(h => buzz(bySide(h.i ? 'right' : 'left'), a, ms)); };
       if (ev.fork) fx.emit({ type: 'fork', fork: ev.fork });
       else if (ev.redress) fx.emit({ type: 'redress', obj: ev.obj });
@@ -702,7 +715,7 @@
 
   // test hooks
   if (DEV) window.__hf = { gun, gunToggle, set gunTrig(v) { gunTrig = v; }, set gunAds(v) { gunAds = v; }, get gunJob() { return gunJob; }, props, rip, ripStart, bellPost, handBodies, bodyBody,
-    VERSION, fx, scene, camera, renderer, world, map, P, rig, keys, frame, start, ctrl, moveVR, ape, avatar, phys, sword, dummy, gait, ring, swing: () => { swingT = 0; }, get swordTargets() { return swordTargets; }, setThird, party, push, court, market, realm, menu, wardrobe, handVR: () => handVR, setting,
+    VERSION, fx, scene, camera, renderer, world, map, P, rig, keys, frame, start, ctrl, moveVR, ape, avatar, phys, sword, dummy, gait, ring, swing: () => { swingT = 0; }, get swordTargets() { return swordTargets; }, voice, get actx() { return actx; }, audio, setThird, party, push, court, market, realm, menu, wardrobe, handVR: () => handVR, setting,
     render: () => renderer.render(scene, camera),
     advance: s => { for (let t = 0; t < s; t += 1 / 60) frame(1 / 60); },
     look: (x, y, z, yaw, pitch, fov) => { P.pos.set(x, y, z); P.yaw = yaw; P.pitch = pitch || 0; P.vy = 0; if (fov) { baseFov = fov; camera.fov = fov; camera.updateProjectionMatrix(); } frame(0); },

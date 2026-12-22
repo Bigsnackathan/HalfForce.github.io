@@ -20,6 +20,7 @@
  "js/rip.js",
  "js/market.js",
  "js/net.js",
+ "js/voice.js",
  "js/menu.js",
  "js/court.js",
  "js/party.js",

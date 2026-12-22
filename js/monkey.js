@@ -151,7 +151,7 @@ const MONKEY = (() => {
         if (key) { for (const [, g] of sets) g.userData.shared = true; drawnCache.set(key, sets); }
       }
       for (const [mat, g] of sets) {
-        const m = new THREE.Mesh(g, M[mat]); m.castShadow = mat !== 'innards' || !!U.view; m.receiveShadow = true; m.userData.render = true; m.raycast = rayRuns;
+        const m = new THREE.Mesh(g, M[mat]); m.castShadow = mat !== 'innards' || !!U.view; m.receiveShadow = true; m.userData.render = true; m.userData.mat = mat; m.raycast = rayRuns;
         if (U.layerMask !== undefined) m.layers.mask = U.layerMask;
         sg.obj.add(m);
       }
@@ -233,12 +233,52 @@ const MONKEY = (() => {
     }
   }
 
+  /* ---------- the face: eyelids, and a jaw that talks ----------
+     The eyes are two balls, so the lids are two shells just outside them that turn about the line through both eyes (one
+     mesh, and only drawn while they're down). The jaw moves the points of the lower lip, the tongue and the floor of
+     the mouth up and down. How much each point goes is the same for every whole head, so it's worked out once. */
+  const EYE = { x: .0465, y: .012, z: -.1434, r: .0335 }, JAW = {}, sm = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  function jawOf(mat, g) {
+    if (JAW[mat]) return JAW[mat]; const P = g.attributes.position.array, n = P.length / 3, Y = new Float32Array(n), W = new Float32Array(n), ids = [];
+    for (let i = 0; i < n; i++) { const x = Math.abs(P[i * 3]), y = P[i * 3 + 1], z = P[i * 3 + 2]; Y[i] = y; W[i] = mat === 'gloss' ? (y < -.09 && y > -.115 && x < .03 ? .1 : 0) : sm(-.074, -.102, y) * (1 - sm(-.118, -.15, y)) * (1 - sm(.045, .085, x)) * (1 - sm(-.12, -.092, z)); if (W[i] < .004) W[i] = 0; if (W[i]) ids.push(i); }
+    // the triangles that move, then the rest (so a merged copy has the moving ones side by side)
+    const I = g.index.array, a = [], b = []; for (let i = 0; i < I.length; i += 3) (W[I[i]] || W[I[i + 1]] || W[I[i + 2]] ? a : b).push(i, i + 1, i + 2); return JAW[mat] = { n, Y, W, ids, order: a.concat(b), moving: a.length };
+  }
+  const jaw = m => { const k = m.userData.mat, U = m.parent && m.parent.userData; return (k === 'pelt' || k === 'gloss') && U && U.key === 'head' && !U.open && !U.view ? jawOf(k, m.geometry) : null; };
+  let lidG = null; function lidGeometry() {
+    if (lidG) return lidG; const nt = 9, np = 20, R = EYE.r * 1.17, T = 2, P = [], N = [], C = [], U = [], I = [];
+    for (const s of [-1, 1]) { const o = P.length / 3; for (let i = 0; i <= nt; i++) for (let j = 0; j <= np; j++) { const th = T * i / nt, ph = j / np * Math.PI * 2, x = Math.sin(th) * Math.cos(ph), y = Math.cos(th), z = Math.sin(th) * Math.sin(ph), e = i === nt ? .25 : i === nt - 1 ? .8 : 1, k = 1 - (i === nt ? .03 : 0); P.push(s * EYE.x + x * R * k, y * R * k, z * R * k); N.push(x, y, z); C.push(.215 * e, .23 * e, .255 * e); U.push(x * .32 + s, z * .32); }
+      for (let i = 0; i < nt; i++) for (let j = 0; j < np; j++) { const a = o + i * (np + 1) + j, b = a + np + 1; I.push(a, a + 1, b, b, a + 1, b + 1); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.userData.shared = true; g.computeBoundingSphere(); return lidG = g;
+  }
+  function makeFace(head) {
+    const hinge = new THREE.Group(), lid = new THREE.Mesh(lidGeometry(), M.pelt); hinge.position.set(0, EYE.y, EYE.z); lid.receiveShadow = true; lid.visible = false; lid.userData.dyed = lid.userData.lid = true; lid.raycast = () => {}; hinge.add(lid); head.add(hinge);
+    let next = 1 + Math.random() * 4, t = -1, shut = 0, d = 0, was = 0, side = null, twice = false, srcWas = null, eyes = true; const F = { lid, flats: [], get shut() { return shut; }, get jaw() { return d; },
+      blink() { if (t < 0) t = 0; }, wince() { t = Math.max(0, Math.min(t < 0 ? 0 : t, .05)); F.hold = .22; }, hold: 0, again() { side = null; },
+      /* o.talk: how loud he is speaking (0..1), or below 0 when he isn't; o.out: out cold; o.dead; o.near: false when only the merged copy is drawn */
+      update(dt, o) {
+        o = o || F; const U = head.userData; if (U.src !== srcWas) { srcWas = U.src; const e = (U.src || []).find(q => q.name === 'eyes'); eyes = !!e && e.g.pos.length === 454 * 3; }
+        let want = 0; if (o.dead) want = .55; else if (o.out) want = 1; else {
+          next -= dt; if (next < 0) { t = 0; twice = !twice && Math.random() < .2; next = twice ? .28 : 1.8 + Math.random() * 4.4; }
+          if (t >= 0) { t += dt; const h = .05 + F.hold; want = t < .065 ? t / .065 : t < .065 + h ? 1 : 1 - (t - .065 - h) / .13; if (want <= 0) { want = 0; t = -1; F.hold = 0; } } }
+        shut = o.dead || o.out ? shut + (want - shut) * Math.min(1, dt * 9) : want; const see = shut > .02 && eyes && !U.view; if (lid.visible !== see) lid.visible = see; if (see) lid.rotation.x = .95 - 2.6 * shut;
+        const go = o.talk >= 0 && !o.dead && !o.out ? .024 - .042 * Math.min(1, o.talk) : 0; d += (go - d) * Math.min(1, dt * (o.talk >= 0 ? 30 : 12)); if (Math.abs(d) < 2e-4 && !go) d = 0; const near = o.near !== false; if (near === side && Math.abs(d - was) < 5e-4 && (d || !was)) return; if (side === null && !d && !was) { side = near; return; } side = near; was = d; move(near);
+      } };
+    F.talk = -1; F.out = F.dead = false; const clearRuns = g => { delete g.userData.runs; };
+    function move(near) {
+      if (near) { for (const m of head.children) { if (!m.isMesh) continue; const J = jaw(m); if (!J || m.geometry.attributes.position.count !== J.n) continue; if (m.geometry.userData.shared) { m.geometry = m.geometry.clone(); m.geometry.userData = {}; } const a = m.geometry.attributes.position, P = a.array; for (const i of J.ids) P[i * 3 + 1] = J.Y[i] + J.W[i] * d; a.needsUpdate = true; clearRuns(m.geometry); } return; }
+      for (const f of F.flats) { const P = f.a.array; for (let i = 0; i < f.y.length; i++) P[(f.at + i) * 3 + 1] = f.y[i] + f.w[i] * d; f.a.updateRange.offset = f.at * 3; f.a.updateRange.count = f.y.length * 3; f.a.needsUpdate = true; }
+    }
+    return F;
+  }
+
   /* ---------- one monkey ---------- */
   function make(scene, renderer, opts) {
     opts = opts || {};
     const M = materials(renderer);
     const root = new THREE.Group(); scene.add(root);
     const P = {}; for (const k of ['head', 'torsoL', 'torsoR', 'upperL', 'upperR', 'foreL', 'foreR', 'handL', 'handR']) { P[k] = build(k); P[k].userData.part = k; root.add(P[k]); }
+    const face = makeFace(P.head);
     const tv = new V3(), yAxis = new V3(0, 1, 0);
     const between = (obj, a, b, sideV) => {   // put a +y part from a to b, its x axis toward sideV
       const d = tv.copy(b).sub(a), L = d.length(); d.divideScalar(L || 1);
@@ -288,7 +328,7 @@ const MONKEY = (() => {
       });
     }
     const setLayer = (part, layer) => { P[part].userData.layerMask = 1 << layer; P[part].traverse(o => { if (o.isMesh) o.layers.set(layer); }); };
-    return { root, P, pose, setLayer, D, M };
+    return { root, P, pose, setLayer, D, M, face };
   }
-  return { load, make, D, materials, bake, dress, solidsOf };
+  return { load, make, jaw, D, materials, bake, dress, solidsOf };
 })();

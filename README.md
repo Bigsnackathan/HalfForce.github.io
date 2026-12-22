@@ -15,6 +15,8 @@ The reference has no legs, so off VR the monkey **knuckle-walks**: each hand sta
 real geometry, so the hands climb the stair tread by tread. The body bobs on each landing, sways onto the supporting
 hand, leans into speed and settles when you stop.
 
+Everyone **blinks**, winces when hit, shuts their eyes when knocked out, and moves their mouth when they talk.
+
 ## Training mode
 **TRAINING** puts you in the pit with one stationary dummy (the same monkey). It balances on its knuckles, shifts its
 weight, breathes and watches you; shove it hard enough and it falls as a jointed ragdoll.
@@ -57,6 +59,11 @@ bullets, fists and thrown furniture hurt, and you can pick each other up and thr
   everyone): there is no host and no server of ours. Room set-up messages are encrypted with a key made from the code.
 - `js/party.js` is the other players: thirty updates a second each way, drawn a moment behind so they stay smooth; hits, deaths,
   scores, shared loose objects. Every message is checked before it's believed; the owner proves himself by signature.
+- `js/voice.js` is voice chat: off until you switch it on (the button on the first page, the Play page, or **B**), and the
+  microphone is open only while you're in a room. Open mic or hold B to talk; anyone can be silenced with the loudspeaker by
+  their name. Voices come from each monkey's mouth in 3D, get quieter and duller with distance or when he turns away, are
+  muffled by walls, and echo the way the place around you would (rays measure how far the walls are, what they're made of
+  and how much is open sky). In VR, switch voice on before putting the headset on the first time, so the browser can ask.
 - `check.html` tests whether a network can play. About one pair of networks in ten won't connect directly; that would need
   a paid relay (TURN) added to `ICE` in `js/net.js`.
 
