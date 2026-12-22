@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.20.0';
+  const VERSION = '0.20.1';
   const TEST = DEV && location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -375,7 +375,7 @@
   const realm = makeRealm({ court: () => court, scene, camera, rig, renderer, market, bank: BANK, dummy, rip, avatar, sword, gun, props, wardrobe, sun, sunDir: map.sunDir, yard: yardObjs, P, ape, snd: sound, buzz: ripBuzz, vr: inVR, started: () => started, menu, reset: () => { if (party.live) return; dummy.reset(); rip.clear(); }, party: () => party, gate: new V3(0, .85, map.bounds.Z - .15), armed: () => fx.emit({ type: 'redress', obj: sword.obj }) });
   sidearm(); setting();
   /* ---------- other people (party.js) ---------- */
-  party = makeParty({ scene, camera, renderer, world, phys, dummy, props, sword, gun, avatar, fx, market, bank: BANK, snd: sound, buzz: ripBuzz, vr: inVR, started: () => started, eye: () => inVR() ? eye : camera.position, realm: () => realm, court: () => court, menu: () => menu, put: (p, y) => { push.set(0, 0, 0); lastBody.y = -50; realm.put(p, y); if (!inVR()) gait.reset(); }, fresh: () => { dummy.reset(); rip.clear(); },
+  party = makeParty({ scene, camera, renderer, world, phys, dummy, props, sword, gun, avatar, fx, market, bank: BANK, snd: sound, buzz: ripBuzz, vr: inVR, started: () => started, drawing: () => !!drawT, eye: () => inVR() ? eye : camera.position, realm: () => realm, court: () => court, menu: () => menu, put: (p, y) => { push.set(0, 0, 0); lastBody.y = -50; realm.put(p, y); if (!inVR()) gait.reset(); }, fresh: () => { dummy.reset(); rip.clear(); },
     shove: v => { if (inVR()) { ape.S.vel.add(v); if (ape.S.vel.length() > 16) ape.S.vel.setLength(16); } else { push.x += v.x; push.z += v.z; if (v.y > .3) { P.vy = Math.max(P.vy, 0) + v.y; P.onGround = false; } } }, vault: v => { if (inVR()) ape.S.vel.add(v); },
     hold: d => { const v = d.clone().multiplyScalar(9); if (v.length() > 9) v.setLength(9); if (inVR()) ape.S.vel.copy(v); else { held = true; push.set(v.x, 0, v.z); P.vy = v.y; P.onGround = false; } },
     nudge: (x, z) => { if (!inVR()) { P.pos.x += x; P.pos.z += z; world.collide(P.pos, R * Math.min(2.2, POW.size), H * POW.size); return; } camera.getWorldPosition(head); const m = world.slide(head, new V3(x, 0, z), .15 * POW.size, 1, 3).pos.sub(head); rig.position.x += m.x; rig.position.z += m.z; rig.updateMatrixWorld(true); },

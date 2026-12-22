@@ -109,8 +109,10 @@ function makeParty(o) {   // o: { scene, camera, renderer, world, phys, dummy, p
     else if (m.w === 'edge') { o.fx.emit({ type: 'wound', obj, at: at.clone(), dirIn: dir.clone(), n: n ? n.clone() : new V3(0, 1, 0), frac: .25 + .5 * k, depth: .02 + .07 * k, gain: .05 + .2 * k, speed: m.v, kind: 'slash', w: {}, own: !!mine }); o.snd.slash((.4 + .6 * k) * vol); }
     else { o.snd.thud((.5 + .8 * k) * vol); if (m.h > 24) o.fx.emit({ type: 'shot', obj, at: at.clone(), dir: dir.clone(), exit: null, head: false }); }
   }
+  let quiet = 0;
   function swing() {   // my blade, over the whole of its path since the last frame
-    const s = o.sword.S; if (s.state !== 'held') return; const d = o.sword.def || ARMS.by.longsword, A = s.prevBlade, Z = s.blade, mvd = Math.max(A[1].distanceTo(Z[1]), A[0].distanceTo(Z[0])); if (mvd > 3 || mvd < .004) return; const steps = Math.min(10, 1 + Math.floor(mvd / .06)), t = now();
+    const s = o.sword.S; if (s.state !== 'held') return; if (o.drawing()) { quiet = now() + 120; return; } if (now() < quiet) return;   // (the F key's draw whips the blade off the back: that isn't a cut)
+    const d = o.sword.def || ARMS.by.longsword, A = s.prevBlade, Z = s.blade, mvd = Math.max(A[1].distanceTo(Z[1]), A[0].distanceTo(Z[0])); if (mvd > 3 || mvd < .004) return; const steps = Math.min(10, 1 + Math.floor(mvd / .06)), t = now();
     for (const f of foes.values()) { if (!ripe(f) || t < f.cool || f.last.distanceTo(Z[0]) > 2.6 * Math.max(1, POW.size, f.K)) continue; let best = null;
       for (let i = 1; i <= steps; i++) { const u = i / steps, a = A[0].clone().lerp(Z[0], u), b = A[1].clone().lerp(Z[1], u); for (const c of capsOf(f)) { const h = near(a, b, c.a, c.b), r = h.d - c.r - .01; if (r < 0 && (!best || (c.n === 'head' && best.c.n !== 'head') || (c.n[0] !== 'f' && c.n[0] !== 'u' && best.c.n !== 'head' && r < best.r))) best = { r, c, h, a, b }; } if (best) break; }
       if (!best) continue; const v = s.v[0].clone().lerp(s.v[1], best.h.s), w = s.vPrev[0].clone().lerp(s.vPrev[1], best.h.s); if (w.lengthSq() > v.lengthSq()) v.copy(w); v.sub(f.vel); const sp = Math.min(9.5, v.length()); if (sp < 1.7) continue; f.cool = t + 290; if (t - f.clash < 130) continue;   // (he caught it on his blade)

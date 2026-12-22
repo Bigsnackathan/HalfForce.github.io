@@ -113,7 +113,9 @@ function makeNet(o) {   // o: { join(peer), leave(peer, why), msg(peer, obj), bi
   const ask = () => { asked = now(); pub('ask', enc.encode('{"q":1}')); };
   ups.push(() => { if (board) ask(); if (room && !peers.size) hello(); presence(); });
   const list = () => [...rooms.values()].sort((a, b) => (a.p >= a.m) - (b.p >= b.m) || b.p - a.p || (a.n < b.n ? -1 : 1));
-  async function quick() { browse(true); say('Finding a fight…'); const t = now(); while (now() - t < 6000 && !online()) await new Promise(r => setTimeout(r, 100)); if (!online()) { say('Can’t reach the relays. Check your connection.'); return; } ask(); await new Promise(r => setTimeout(r, 1700)); if (room) return; const L = list().filter(r => r.p < r.m); if (L.length) { const c = L[0]; await join(c.c, c); room && (room.quick = true); } else create('public'); }
+  const empty = new Map();
+  async function quick() { browse(true); say('Finding a fight…'); const t = now(); while (now() - t < 6000 && !online()) await new Promise(r => setTimeout(r, 100)); if (!online()) { say('Can’t reach the relays. Check your connection.'); return; } ask(); const t1 = now(); await new Promise(r => setTimeout(r, 1300 + VAULT.fair() * 1100)); if (room) return; const L = list().filter(r => r.p < r.m && r.t > t1 - 1000 && !(now() - empty.get(r.c) < 30000));   // (only rooms that have just answered; the odd wait keeps two people who press at once from both opening one)
+    if (L.length) { const c = L[0]; await join(c.c, c); room && (room.quick = true); } else create('public'); }
 
   /* ---------- friends ---------- */
   const mates = new Map();   // secret -> { k, t, st: { n, c, p, m }, seen }
@@ -127,7 +129,7 @@ function makeNet(o) {   // o: { join(peer), leave(peer, why), msg(peer, obj), bi
     if (!wanted && !room) return; const t = now(); beat++; for (const l of links) l.tick(); if (room) {
       const r = room, n = full().length, gap = !r.met || t - r.t0 < 15000 || peers.size > n ? 1600 : 9000; if (t - r.hello > gap) hello();
       for (const p of [...peers.values()]) { if (!p.up) { if (t - p.born > 11000) drop(p, 'slow'); } else { if (t - p.last > 9000 || (p.lost && t - p.lost > 6000)) { drop(p, 'lost'); continue; } raw(p, { k: 'pi', t }); } }
-      if (!r.met && !n && t - r.joining > 13000) { const q = r.quick, reach = peers.size > 0 || tries.size > 0, on = online(); tries.clear(); leave(true); if (q) create('public'); else say(!on ? 'Can’t reach the relays. Check your connection.' : reach ? 'Found them, but your networks won’t connect. Try another Wi-Fi or a hotspot.' : 'Nobody is in that room.'); return; }
+      if (!r.met && !n && t - r.joining > (r.quick && !peers.size && !tries.size ? 4500 : 13000)) { const q = r.quick, reach = peers.size > 0 || tries.size > 0, on = online(); tries.clear(); leave(true); if (q) { empty.set(r.code, t); quick(); } else say(!on ? 'Can’t reach the relays. Check your connection.' : reach ? 'Found them, but your networks won’t connect. Try another Wi-Fi or a hotspot.' : 'Nobody is in that room.'); return; }
       if (t - adT > 4000) ad();
     }
     if (beat % 8 === 0) presence(); if (board) { let ch = false; for (const [k, a] of rooms) if (t - a.t > 13000) { rooms.delete(k); ch = true; } if (ch) o.changed(); }
