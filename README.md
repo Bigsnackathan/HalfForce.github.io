@@ -45,12 +45,19 @@ relative velocity, the two bodies, their materials and the impact energy) and wh
 - **Cloth, leather, fur and steel** take marks in each part's own 3D frame (no UVs, no seams, no stretching): quilted
   linen soaks blood up and keeps its weave, leather and fur hold a glossy film, steel loses its shine. Marks follow the
   stance, your hands and the ragdoll, survive being cut in two, and rub off onto the floor or a hand while wet.
-- **Cut faces** show an anatomical cross-section drawn procedurally per body part (padding, skin, fat, muscle
-  bundles, bone and marrow; skull and brain; ribs, spine and organs), wet with blood. They bleed for a few seconds from emitters that ride on the tumbling pieces; blood runs down whichever way is
+- **Cut faces** are real sections: every tissue is its own solid, cut and capped on its own. They bleed for a few seconds from emitters that ride on the tumbling pieces; blood runs down whichever way is
   down; stuffing fibres drift and settle.
 - Ringing the bell (or R / X) rebuilds the dummy and cleans your body and the sword; marks on the yard fade on their own.
 - **Quest 3S:** three instanced draw calls for all particles, one for all yard marks, fixed pools (no allocation while
   playing), separate VR and desktop budgets (`FX.QUALITY` in `js/fx/core.js`), fewer particles far from you.
+
+## The body
+The monkey is sculpted offline from distance fields (`tools/gen_monkey.py`, `tools/sdf.py`) and baked to
+`models/monkey.bin`. Under the gambeson are closed solids for skin and fat, 60-odd muscles, a full upper-body skeleton
+(skull and teeth, spine, ribs, collarbones, shoulder blades, pelvis, arm and hand bones), brain, lungs, heart, liver,
+stomach, gut, kidneys and the main vessels, round a hollow chest. A whole part draws only its outside; once cut, its
+inside is drawn too. **N** (or **Y** on the left controller) cycles the dummy: clothed, muscles, skeleton and organs, skeleton.
+A stroke through one half of the torso goes through both.
 
 ## Controls
 - **Desktop:** click to look · WASD move · Shift run · Space jump · V third person
@@ -65,7 +72,7 @@ relative velocity, the two bodies, their materials and the impact energy) and wh
 - `js/monkey.js` — the monkey model (parts, IK); `js/avatar.js` — the player's body
 - `js/gait.js` — procedural knuckle-walk; `js/gorilla.js` — VR locomotion
 - `js/phys.js` — cannon.js world; `js/sword.js` — sword, scabbard, grips, cutting; `js/dummy.js` — training dummy
-- `js/slicer.js` — runtime mesh cutting with capped faces
+- `js/slicer.js` — runtime cutting: each tissue split and capped (triangulation: `vendor/earcut.min.js`, ISC)
 - `js/fx/` — effects: `core.js` (quality, pooling, impact detection), `particles.js`, `materials.js` (dynamic
   materials, surface and clothing controllers), `environment.js` (marks on the yard), `character.js` (character and
   ragdoll integration), `fx.js` (what each kind of impact looks like)

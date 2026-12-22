@@ -190,6 +190,7 @@ function makeFX(o) {
   const counts = { contact: 0, cut: 0, plant: 0 };
   impacts.on(ev => {
     counts[ev.type] = (counts[ev.type] || 0) + 1;
+    if (ev.type === 'redress') { const c = ch.get(ev.obj); if (c) c.adopt(ev.obj); return; }   // its meshes were rebuilt
     if (ev.type === 'cut') return cut(ev);
     if (ev.type === 'wound') return wound(ev);
     if (ev.type === 'stab') return stab(ev);
@@ -234,7 +235,6 @@ function makeFX(o) {
     time += dt; dms.update(time);
     if (o.dummy.mk !== dummyMk) {
       dummyMk = o.dummy.mk; ch.attachMonkey(dummyMk, 'dummy'); ragdoll.clear();
-      for (const k in dummyMk.P) ch.get(dummyMk.P[k]).setAnatomy(FX.anatomyFor(k, SLICER.localBox(dummyMk.P[k])));
     }
     // desktop knuckle-walk: each hand landing is a plant on the yard
     if (o.gait && o.desktop && o.desktop()) o.gait.H.forEach((h, i) => {

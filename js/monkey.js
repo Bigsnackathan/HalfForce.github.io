@@ -1,12 +1,16 @@
-/* The monkey: one model for the player and the training dummy, built to the reference sheet.
-   A green monkey face in a quilted linen hood; a quilted gambeson (made, like the sheet's exploded view, of a left and a
-   right half) with front lacing, collar, belt and buckle and a baldric; puffy quilted sleeves; green furry gloves; no legs.
+/* The monkey: one model for the player and the training dummy, built to the reference sheets.
+   Sculpted offline (tools/gen_monkey.py) and loaded from models/monkey.bin. Nine parts, each its own group in world space
+   so physics can take any of them over:  head, torsoL, torsoR, upperL, upperR, foreL, foreR, handL, handR
 
-   It is built as nine parts, each its own group in world space so physics can take any of them over:
-     head, torsoL, torsoR, upperL, upperR, foreL, foreR, handL, handR
-   Every visible volume is a closed solid (or is marked as a thin shell), so the slicer can cut any part and cap the cut
-   cleanly. Cut faces get the `flesh` material, which the effects system draws as an anatomical cross-section
-   (padding, skin, fat, muscle, bone, marrow; skull and brain; ribs, spine and organs) — see js/fx/materials.js.
+   Each part is a stack of closed solids, outside to inside: linen, skin and fat, muscle, bone (skull, ribs, spine,
+   pelvis, arm and hand bones), organs (brain, lungs, heart, liver, gut, kidneys, vessels) and the hollow of the chest.
+   A whole part draws only its outside. When it is cut, every solid is cut and capped on its own (slicer.js), so the
+   section shows whatever really is there, and the open chest shows the organs inside.
+
+   part.userData.src  the solids (plain arrays, never drawn themselves)
+   part.userData.open the inside can be seen (it has been cut), so it is drawn too
+   part.userData.view 0 clothed · 1 muscles · 2 skeleton and organs · 3 skeleton
+   dress(part)        builds what is drawn: one mesh per material
    Frames: the monkey faces -z, +x is his right. */
 const MONKEY = (() => {
   const V3 = THREE.Vector3, Q = THREE.Quaternion;
@@ -38,194 +42,149 @@ const MONKEY = (() => {
       steel: std({ color: 0xa4a7ac, roughness: .28, metalness: .9, envMapIntensity: 1 }),
       iron: std({ color: 0x3a3836, roughness: .45, metalness: .8 }),
       bandB: std({ color: 0x2f6fb7, roughness: .7 }), bandR: std({ color: 0xc23a2c, roughness: .7 }), bandO: std({ color: 0xe0902a, roughness: .7 }),
+      // the body: coloured per vertex by the sculpt
+      cloth: std({ map: tex('quilt_col', 1), normalMap: tex('quilt_nrm'), roughnessMap: tex('quilt_rgh'), normalScale: new THREE.Vector2(1.1, 1.1), vertexColors: true, roughness: 1 }),
+      pelt: std({ map: tex('pelt_col', 1), normalMap: tex('fur_nrm'), normalScale: new THREE.Vector2(.55, .55), roughness: .9, vertexColors: true }),
+      strap: std({ map: tex('leather_col', 1), normalMap: tex('leather_nrm'), roughnessMap: tex('leather_rgh'), roughness: .85, vertexColors: true }),
+      steelb: std({ roughness: .34, metalness: .85, envMapIntensity: 1, vertexColors: true }),
+      gloss: std({ roughness: .16, vertexColors: true, envMapIntensity: .9 }),
+      innards: std({ roughness: .3, vertexColors: true, envMapIntensity: .8 }),   // everything under the skin, and every cut face
       stuffing: std({ map: stuffT, roughness: 1, color: 0xffffff }),
-      flesh: std({ color: 0xffffff, roughness: .35 }),   // cut faces: the cross-section is drawn by the effects shader
     };
     M.stuffing.color.setRGB(1, 1, 1);
     return M;
   }
 
-  /* ---------- solids ---------- */
-  const scaleUV = (g, su, sv) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv); return g; };
-  // a closed lathe: the profile runs from the axis back to the axis, so the solid has no holes
-  function lathe(prof, segs, su, sv) { return scaleUV(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), segs || 32), su || 1, sv || 1); }
-  /* half of a lathed solid (side -1 = his left half, +1 = right), closed by the flat seam face on x = 0.
-     tz squashes it front to back. */
-  function halfSolid(prof, side, tz, segs, su, sv) {
-    const phi0 = side < 0 ? Math.PI : 0;
-    const L = scaleUV(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), segs || 24, phi0, Math.PI), su, sv).toNonIndexed();
-    // the seam: the profile polygon reflected front and back, in the plane x = 0
-    const pts = [];
-    for (const [r, y] of prof) pts.push(new THREE.Vector2(r, y));                // back edge (z = +r)
-    for (let i = prof.length - 1; i >= 0; i--) pts.push(new THREE.Vector2(-prof[i][0], prof[i][1]));   // front edge (z = -r)
-    const clean = pts.filter((p, i) => i === 0 || p.distanceTo(pts[i - 1]) > 1e-6);
-    const tris = THREE.ShapeUtils.triangulateShape(clean, []);
-    const pos = [], nrm = [], uv = [], nx = side < 0 ? 1 : -1;
-    for (const t of tris) {
-      let a = clean[t[0]], b = clean[t[1]], c = clean[t[2]];
-      // wind so the face looks along +x for the left half, -x for the right
-      const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);   // in (z, y)
-      if ((cross > 0) !== (nx < 0)) { const t2 = b; b = c; c = t2; }
-      for (const p of [a, b, c]) { pos.push(0, p.y, p.x); nrm.push(nx, 0, 0); uv.push(p.x * 2, p.y * 2); }
-    }
-    const seam = new THREE.BufferGeometry();
-    seam.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); seam.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); seam.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    const g = mergeGeos([L, seam]);
-    g.scale(1, 1, tz);
-    return g;
+  /* ---------- the sculpt ---------- */
+  let DATA = null, loading = null;
+  const TRIM_UV = [.0357, .25];        // plain trim (cords, laces, the armband) is drawn with the linen, sampled at one spot
+  function load(url) {
+    return loading || (loading = fetch(url || 'models/monkey.bin').then(r => { if (!r.ok) throw new Error('monkey.bin ' + r.status); return r.arrayBuffer(); }).then(buf => {
+      const u32 = new Uint32Array(buf, 0, 2), info = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, u32[1]))), base = 8 + u32[1];
+      DATA = {};
+      for (const m of info.meshes) {
+        const n = m.nv, P = new Uint16Array(buf, base + m.off[0], n * 3), N = new Int8Array(buf, base + m.off[1], n * 3), C = new Uint8Array(buf, base + m.off[2], n * 3), T = new Float32Array(buf, base + m.off[3], n * 2);
+        const g = { pos: new Float32Array(n * 3), nrm: new Float32Array(n * 3), col: new Float32Array(n * 3), uv: new Float32Array(T), idx: new Uint32Array(new Uint16Array(buf, base + m.off[4], m.ni)) };
+        for (let i = 0; i < n * 3; i++) { g.pos[i] = m.lo[i % 3] + P[i] / 65535 * m.sz[i % 3]; g.nrm[i] = N[i] / 127; const c = C[i] / 255; g.col[i] = m.dir ? c : c * c; }
+        let mat = m.mat; if (mat === 'trim') { mat = 'cloth'; for (let i = 0; i < n; i++) { g.uv[i * 2] = TRIM_UV[0]; g.uv[i * 2 + 1] = TRIM_UV[1]; } }
+        (DATA[m.part] || (DATA[m.part] = [])).push({ name: m.name, g, tag: m.tag, mat, solids: m.solids, cap: m.cap ? { kind: m.cap[0], color: m.cap[1] } : null, layer: m.layer, ghost: m.ghost, dir: m.dir });
+      }
+    }));
   }
-  function mergeGeos(list) {
-    let n = 0; list = list.map(g => g.index ? g.toNonIndexed() : g); for (const g of list) n += g.attributes.position.count;
-    const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2); let o = 0;
-    for (const g of list) {
-      if (!g.attributes.normal) g.computeVertexNormals();
-      P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3);
-      if (g.attributes.uv) U.set(g.attributes.uv.array, o * 2);
-      o += g.attributes.position.count;
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
-    return g;
+  // the mirror image along one axis (for his left arm and hand)
+  function flip(o, ax) {
+    const g = o.g, f = a => { const b = a.slice(); for (let i = ax; i < b.length; i += 3) b[i] = -b[i]; return b; };
+    const col = g.col.slice(); if (o.dir) for (let i = ax; i < col.length; i += 3) col[i] = 1 - col[i];
+    const idx = g.idx.slice(); for (let i = 0; i < idx.length; i += 3) { const t = idx[i]; idx[i] = idx[i + 1]; idx[i + 1] = t; }
+    return Object.assign({}, o, { g: { pos: f(g.pos), nrm: f(g.nrm), col, uv: g.uv, idx } });
   }
-  const mesh = (g, m, parent, x, y, z, shell) => {
-    const o = new THREE.Mesh(g, m); o.position.set(x || 0, y || 0, z || 0); o.castShadow = o.receiveShadow = true;
-    if (shell) o.userData.shell = true;   // a thin surface: cut, but not capped
-    parent.add(o); return o;
+  // the solids of each part, made once and shared by every monkey (a cut makes new ones; these are never changed)
+  let T = null;
+  function templates() {
+    if (T) return T;
+    const L = (n, ax) => ax === undefined ? DATA[n] : DATA[n].map(o => flip(o, ax));
+    const hand = ax => [['palm'], ['idxA'], ['idxB'], ['midA'], ['midB'], ['thumb']].map(([n]) => L(n, ax));
+    // the torso is one body; it is cut down the middle by the same slicer as in play, so its halves meet as real sections
+    const t = SLICER.sliceSolids(DATA.torso, new THREE.Plane(new V3(1, 0, 0), 0));
+    T = { head: L('head'), torsoR: t.pos, torsoL: t.neg, upperR: L('upper'), upperL: L('upper', 2), foreR: L('fore').filter(o => o.tag !== 'band'), foreL: L('fore', 2), handR: hand(), handL: hand(0) };
+    return T;
+  }
+  const drawn = (o, view, open) => {
+    if (o.ghost) return false;
+    if (view === 0) return o.isCap ? open : (open || o.tag === 'outer' || o.tag === 'eyes' || o.tag === 'band') && o.tag !== 'skin';
+    if (view === 1) return o.tag === 'muscle' || o.name === 'teeth' || o.name === 'tongue' || o.tag === 'eyes' || (open && o.tag !== 'outer' && o.tag !== 'band' && o.tag !== 'skin');
+    if (view === 2) return o.tag === 'bone' || o.tag === 'organ' || o.tag === 'eyes';
+    return o.tag === 'bone';
   };
-
-  /* ---------- the parts ---------- */
-  function buildHead(M) {
-    const head = new THREE.Group(); head.name = 'head';
-    // core of stuffing (what a cut shows) inside everything
-    mesh(new THREE.SphereGeometry(.138, 28, 20), M.stuffing, head, 0, -.005, .01);
-    // the hood: a quilted sphere, channels running down from the crown as on the sheet, the face opening cut away
-    {
-      const g = scaleUV(new THREE.SphereGeometry(D.HEAD_R, 48, 32), 9, 3).toNonIndexed(), p = g.attributes.position;
-      const keep = [], c = new V3(), dir = new V3(0, -.08, -1).normalize();
-      for (let i = 0; i < p.count; i += 3) {
-        c.set(0, 0, 0); for (let k = 0; k < 3; k++) c.add(new V3().fromBufferAttribute(p, i + k)); c.normalize();
-        const front = c.dot(dir) > Math.cos(.86), neck = c.y < -.9;
-        if (!front && !neck) keep.push(i);
+  const drawnCache = new Map();        // merged geometry of whole parts, shared between monkeys
+  function mergeSolids(list) {
+    let nv = 0, ni = 0; for (const o of list) { nv += o.g.pos.length / 3; ni += o.g.idx.length; }
+    const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    let v = 0, k = 0;
+    for (const o of list) {
+      const g = o.g; pos.set(g.pos, v * 3); nrm.set(g.nrm, v * 3); col.set(g.col, v * 3); uv.set(g.uv, v * 2);
+      // cut faces of the inner layers sit a hair in front of the ones they lie in
+      if (o.isCap && o.layer) { const r = o.layer * .00035; for (let i = v * 3; i < v * 3 + g.pos.length; i++) pos[i] += nrm[i] * r; }
+      for (let i = 0; i < g.idx.length; i++) idx[k + i] = g.idx[i] + v;
+      v += g.pos.length / 3; k += g.idx.length;
+    }
+    const b = new THREE.BufferGeometry();
+    b.setAttribute('position', new THREE.BufferAttribute(pos, 3)); b.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); b.setAttribute('color', new THREE.BufferAttribute(col, 3)); b.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); b.setIndex(new THREE.BufferAttribute(idx, 1));
+    b.computeBoundingSphere(); return b;
+  }
+  /* Ray hits on the drawn body (every landing drop of blood asks for one). The triangles are taken in runs of 48, each with
+     its box, worked out the first time a mesh is hit, so a ray only looks closely at the few runs it passes. */
+  const RUN = 48 * 3, rI = new THREE.Matrix4(), rR = new THREE.Ray(), rP = new V3(), vA = new V3(), vB = new V3(), vC = new V3();
+  function rayRuns(rc, hits) {
+    const g = this.geometry, P = g.attributes.position.array, I = g.index.array, W = this.matrixWorld;
+    let B = g.userData.runs;
+    if (!B) {
+      B = g.userData.runs = new Float32Array(Math.ceil(I.length / RUN) * 6);
+      for (let r = 0; r * RUN < I.length; r++) { const b = r * 6; B[b] = B[b + 1] = B[b + 2] = 1e9; B[b + 3] = B[b + 4] = B[b + 5] = -1e9; for (let i = r * RUN; i < Math.min(I.length, (r + 1) * RUN); i++) for (let a = 0; a < 3; a++) { const v = P[I[i] * 3 + a]; if (v < B[b + a]) B[b + a] = v; if (v > B[b + 3 + a]) B[b + 3 + a] = v; } }
+    }
+    rI.copy(W).invert(); rR.copy(rc.ray).applyMatrix4(rI);
+    const o = rR.origin, d = rR.direction, ix = 1 / d.x, iy = 1 / d.y, iz = 1 / d.z, two = this.material.side === THREE.DoubleSide; let best = rc.far, face = -1; const at = new V3();
+    for (let r = 0; r * RUN < I.length; r++) {
+      const b = r * 6; let x0 = (B[b] - o.x) * ix, x1 = (B[b + 3] - o.x) * ix; if (x0 > x1) { const t = x0; x0 = x1; x1 = t; }
+      let y0 = (B[b + 1] - o.y) * iy, y1 = (B[b + 4] - o.y) * iy; if (y0 > y1) { const t = y0; y0 = y1; y1 = t; }
+      let z0 = (B[b + 2] - o.z) * iz, z1 = (B[b + 5] - o.z) * iz; if (z0 > z1) { const t = z0; z0 = z1; z1 = t; }
+      const n = Math.max(x0, y0, z0), f = Math.min(x1, y1, z1); if (f < 0 || n > f || n > best) continue;
+      for (let i = r * RUN, e = Math.min(I.length, i + RUN); i < e; i += 3) {
+        vA.fromArray(P, I[i] * 3); vB.fromArray(P, I[i + 1] * 3); vC.fromArray(P, I[i + 2] * 3); if (!rR.intersectTriangle(vA, vB, vC, !two, rP)) continue;
+        const t = rP.distanceTo(o); if (rc.all) { if (t >= rc.near && t <= rc.far) hits.push({ distance: t, point: rP.clone().applyMatrix4(W), object: this }); continue; }
+        if (t < best && t >= rc.near) { best = t; face = i; at.copy(rP); }
       }
-      const out = new THREE.BufferGeometry();
-      for (const name of ['position', 'normal', 'uv']) {
-        const a = g.attributes[name], n = a.itemSize, arr = new Float32Array(keep.length * 3 * n);
-        keep.forEach((i, j) => { for (let k = 0; k < 3 * n; k++) arr[j * 3 * n + k] = a.array[i * n + k]; });
-        out.setAttribute(name, new THREE.BufferAttribute(arr, n));
+    }
+    if (face < 0) return;
+    const n = new V3(); THREE.Triangle.getNormal(vA.fromArray(P, I[face] * 3), vB.fromArray(P, I[face + 1] * 3), vC.fromArray(P, I[face + 2] * 3), n);
+    hits.push({ distance: best, point: at.applyMatrix4(W), object: this, face: { a: I[face], b: I[face + 1], c: I[face + 2], normal: n } });
+  }
+  // build the meshes a part is drawn with (again after a cut, or when the view changes)
+  function dress(part) {
+    const U = part.userData, segs = U.segs ? U.segs : [{ obj: part, src: U.src }];
+    segs.forEach((sg, n) => {
+      for (const c of sg.obj.children.filter(c => c.isMesh)) { sg.obj.remove(c); if (!c.geometry.userData.shared) c.geometry.dispose(); }
+      const key = U.key ? U.key + n + '|' + (U.view || 0) + (U.open ? 'o' : '') : null; let sets = key && drawnCache.get(key);
+      if (!sets) {
+        const by = new Map(); for (const o of sg.src) if (drawn(o, U.view || 0, U.open)) { if (!by.has(o.mat)) by.set(o.mat, []); by.get(o.mat).push(o); }
+        sets = [...by].map(([mat, list]) => [mat, mergeSolids(list)]);
+        if (key) { for (const [, g] of sets) g.userData.shared = true; drawnCache.set(key, sets); }
       }
-      const hood = mesh(out, M.quilt, head, 0, 0, 0, true); hood.scale.set(1, 1.05, 1.03);
-    }
-    const rim = mesh(scaleUV(new THREE.TorusGeometry(.118, .021, 14, 48), 8, .5), M.quilt, head, 0, -.012, -.112); rim.scale.set(1, 1.1, .8);
-    // green fur round the face, then the grey felt face with its paler muzzle
-    const fur = mesh(new THREE.SphereGeometry(.118, 32, 24), M.fur, head, 0, -.012, -.055); fur.scale.set(1, 1.08, .86);
-    const plate = mesh(new THREE.SphereGeometry(.088, 32, 24), M.felt, head, 0, -.008, -.112); plate.scale.set(1, 1.12, .6);
-    for (const s of [-1, 1]) {
-      const brow = mesh(new THREE.SphereGeometry(.03, 16, 10), M.feltDark, head, s * .038, .05, -.152); brow.scale.set(1.3, .3, .5); brow.rotation.z = -s * .22;
-      const e = mesh(new THREE.SphereGeometry(.031, 24, 16), M.eye, head, s * .037, .016, -.16); e.scale.set(1, 1.05, .7);
-      const p = mesh(new THREE.SphereGeometry(.018, 18, 12), M.pupil, head, s * .034, .015, -.178); p.scale.set(1, 1.05, .5);
-      mesh(new THREE.SphereGeometry(.005, 8, 6), M.eye, head, s * .034 + .006, .022, -.186);
-      const ear = mesh(new THREE.SphereGeometry(.04, 20, 14), M.felt, head, s * .16, -.005, -.005); ear.scale.set(.45, 1.12, .95);
-      const inner = mesh(new THREE.SphereGeometry(.027, 16, 10), M.feltDark, head, s * .17, -.005, -.008); inner.scale.set(.3, 1.05, .8);
-      mesh(new THREE.SphereGeometry(.005, 8, 6), M.pupil, head, s * .009, -.026, -.193);
-    }
-    const muz = mesh(new THREE.SphereGeometry(.058, 28, 18), M.felt, head, 0, -.045, -.142); muz.scale.set(1.1, .84, .62);
-    const mo = mesh(new THREE.SphereGeometry(.027, 24, 14), M.mouth, head, 0, -.062, -.178); mo.scale.set(1.25, .85, .45);
-    const tg = mesh(new THREE.SphereGeometry(.014, 16, 10), M.tongue, head, 0, -.076, -.186); tg.scale.set(1.3, .45, .55);
-    mesh(new THREE.BoxGeometry(.034, .006, .008), M.tooth, head, 0, -.045, -.186);
-    // hood drawstring tied under the chin
-    for (const s of [-1, 1]) {
-      const c = mesh(new THREE.CylinderGeometry(.003, .003, .07, 5), M.cord, head, s * .012, -.14, -.1); c.rotation.z = s * .25;
-      mesh(new THREE.SphereGeometry(.007, 8, 6), M.cord, head, s * .02, -.175, -.1);
-    }
-    mesh(new THREE.TorusGeometry(.01, .003, 6, 12), M.cord, head, 0, -.105, -.11);
-    return head;
-  }
-  // the gambeson profile (radius, height) from the hem up to the neck, used by both halves
-  const PROF = [[0, -.31], [.17, -.31], [.182, -.27], [.172, -.18], [.16, -.1], [.158, -.05], [.17, .04], [.18, .1], [.172, .16], [.14, .205], [.08, .228], [.064, .24], [0, .24]];
-  function buildTorsoHalf(M, side) {
-    const t = new THREE.Group(); t.name = side < 0 ? 'torsoL' : 'torsoR';
-    // the quilted shell (closed half solid), with a core of stuffing just inside it
-    mesh(halfSolid(PROF, side, D.TZ, 24, 2.3, 1), M.quilt, t);
-    mesh(halfSolid(PROF.map(([r, y]) => [Math.max(0, r - .018), y * .96]), side, D.TZ, 16, 2, 2), M.stuffing, t);
-    // green showing at the hem, as on the sheet
-    const hem = mesh(new THREE.CylinderGeometry(.168, .168, .01, 24, 1, false, side < 0 ? Math.PI : 0, Math.PI), M.fur, t, 0, -.305, 0); hem.scale.z = D.TZ;
-    // collar half
-    const col = mesh(scaleUV(new THREE.TorusGeometry(.07, .02, 10, 16, Math.PI), 4, .5), M.quilt, t, 0, .232, 0); col.rotation.x = Math.PI / 2; col.rotation.z = side < 0 ? Math.PI / 2 : -Math.PI / 2; col.scale.y = D.TZ + .1;
-    // belt half with (on the right half) the buckle and the hanging end
-    const belt = mesh(scaleUV(new THREE.CylinderGeometry(.166, .168, .046, 24, 1, true, side < 0 ? Math.PI : 0, Math.PI), 1, .2), M.leather, t, 0, -.12, 0, true); belt.scale.z = D.TZ;
-    if (side > 0) {
-      mesh(new THREE.BoxGeometry(.046, .052, .012), M.iron, t, .035, -.12, -.168 * D.TZ - .004);
-      const tail = mesh(new THREE.BoxGeometry(.03, .13, .006), M.leather, t, .055, -.18, -.168 * D.TZ - .006); tail.rotation.z = .1;
-    }
-    // the lacing down the front opening (on the left half, so it travels with one piece)
-    if (side < 0) {
-      mesh(new THREE.BoxGeometry(.006, .3, .008), M.leather, t, 0, -.03, -.178 * D.TZ - .001);
-      for (let i = 0; i < 6; i++) {
-        const y = .17 - i * .046;
-        for (const s of [-1, 1]) { const c = mesh(new THREE.CylinderGeometry(.0035, .0035, .05, 5), M.cord, t, 0, y - .02, -.178 * D.TZ - .006); c.rotation.z = s * .9; }
+      for (const [mat, g] of sets) {
+        const m = new THREE.Mesh(g, M[mat]); m.castShadow = mat !== 'innards' || !!U.view; m.receiveShadow = true; m.userData.render = true; m.raycast = rayRuns;
+        if (U.layerMask !== undefined) m.layers.mask = U.layerMask;
+        sg.obj.add(m);
       }
-      for (const s of [-1, 1]) { const c = mesh(new THREE.CylinderGeometry(.003, .003, .09, 5), M.cord, t, s * .015, .175, -.135); c.rotation.z = s * .15; }
-    }
-    // the baldric: a strap lying on the body from the right shoulder down to the left hip; each half carries its own stretch
-    {
-      const N = 48, pos = [], uv = [], idx = [], wdt = .044;
-      const R = y => { for (let i = 1; i < PROF.length; i++) if (y <= PROF[i][1] && PROF[i][1] > PROF[i - 1][1]) { const [r0, y0] = PROF[i - 1], [r1, y1] = PROF[i]; return r0 + (r1 - r0) * (y - y0) / (y1 - y0); } return .1; };
-      const ph0 = side > 0 ? -Math.PI / 2 : Math.PI / 2;   // each half: front to back over its own side
-      let acc = 0, prev = null;
-      for (let i = 0; i <= N; i++) {
-        const ph = ph0 + i / N * Math.PI, x0 = Math.cos(ph), y = -.02 + .175 * x0, r = R(y) + .008;
-        const P = new V3(r * x0, y, r * D.TZ * Math.sin(ph)), Nn = new V3(x0, 0, Math.sin(ph) / D.TZ).normalize();
-        const ph2 = ph + .01, P2 = new V3(Math.cos(ph2), -.02 + .175 * Math.cos(ph2), D.TZ * Math.sin(ph2));
-        const tng = P2.multiplyScalar(r).sub(P).normalize(), w = new V3().crossVectors(Nn, tng).normalize();
-        if (prev) acc += P.distanceTo(prev); prev = P;
-        for (const s of [-1, 1]) { const q = P.clone().addScaledVector(w, s * wdt / 2); pos.push(q.x, q.y, q.z); uv.push(acc / .5, (s + 1) / 2 * .1); }
-        if (i < N) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    });
+    return part;
+  }
+  function build(name) {
+    const t = templates()[name], g = new THREE.Group(); g.name = name; g.userData.key = name; g.userData.view = 0; g.userData.open = false;
+    if (!/^hand/.test(name)) { g.userData.src = t; return dress(g); }
+    // a hand: palm, index (two joints), the other three fingers together (two joints), thumb
+    const s = name === 'handL' ? -1 : 1, G = (p, x, y, z) => { const o = new THREE.Group(); o.position.set(x, y, z); p.add(o); return o; };
+    const iA = G(g, 0, -.004, -.046), iB = G(iA, 0, 0, -.042), mA = G(g, 0, -.004, -.046), mB = G(mA, 0, 0, -.042), th = G(g, s * -.042, -.006, -.004); th.rotation.y = s * .7;
+    g.userData.segs = [g, iA, iB, mA, mB, th].map((obj, i) => ({ obj, src: t[i] }));
+    g.userData.fingers = [[iA, iB], [mA, mB]]; g.userData.thumb = th;
+    return dress(g);
+  }
+  // the solids of a part in the part's own frame (a hand's fingers as they are bent now)
+  function solidsOf(part) {
+    const U = part.userData; if (!U.segs) return U.src;
+    part.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(part.matrixWorld).invert(), out = [], v = new V3(), nm = new THREE.Matrix3();
+    U.segs.forEach((sg, n) => {
+      if (sg.obj === part) { for (const o of sg.src) out.push(Object.assign({}, o, { solids: o.solids.map(x => n + x) })); return; }
+      const m = new THREE.Matrix4().copy(inv).multiply(sg.obj.matrixWorld); nm.setFromMatrix4(m);
+      for (const o of sg.src) {
+        const g = o.g, pos = g.pos.slice(), nrm = g.nrm.slice(), col = o.dir ? g.col.slice() : g.col;
+        for (let i = 0; i < pos.length; i += 3) {
+          v.fromArray(pos, i).applyMatrix4(m).toArray(pos, i); v.fromArray(nrm, i).applyMatrix3(nm).toArray(nrm, i);
+          if (o.dir) { v.set(col[i] * 2 - 1, col[i + 1] * 2 - 1, col[i + 2] * 2 - 1).applyMatrix3(nm); col[i] = v.x * .5 + .5; col[i + 1] = v.y * .5 + .5; col[i + 2] = v.z * .5 + .5; }
+        }
+        out.push(Object.assign({}, o, { g: { pos, nrm, col, uv: g.uv, idx: g.idx }, solids: o.solids.map(x => n + x) }));
       }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-      mesh(g, M.leather, t, 0, 0, 0, true);
-    }
-    return t;
-  }
-  function sleeve(len, r0, r1) {   // a closed, puffy quilted tube along +y
-    const prof = [[0, 0]]; const n = 10;
-    for (let i = 0; i <= n; i++) { const t = i / n; prof.push([(r0 + (r1 - r0) * t) * (1 + .07 * Math.sin(t * Math.PI)), t * len]); }
-    prof.push([0, len]);
-    return lathe(prof, 24, 1.2, len * 2.2);
-  }
-  function buildUpper(M, side) {
-    const g = new THREE.Group(); g.name = side < 0 ? 'upperL' : 'upperR';
-    mesh(scaleUV(new THREE.SphereGeometry(.074, 20, 14), 2, 1), M.quilt, g);
-    mesh(sleeve(D.UP, .068, .058), M.quilt, g);
-    mesh(lathe([[0, .01], [.05, .01], [.044, D.UP - .01], [0, D.UP - .01]], 12), M.stuffing, g);
-    return g;
-  }
-  function buildFore(M, side) {
-    const g = new THREE.Group(); g.name = side < 0 ? 'foreL' : 'foreR';
-    mesh(new THREE.SphereGeometry(.058, 16, 12), M.quilt, g);
-    mesh(sleeve(D.FORE, .058, .052), M.quilt, g);
-    mesh(lathe([[0, .01], [.042, .01], [.038, D.FORE - .01], [0, D.FORE - .01]], 12), M.stuffing, g);
-    const cuff = mesh(new THREE.TorusGeometry(.052, .012, 8, 22), M.quilt, g, 0, D.FORE - .02, 0); cuff.rotation.x = Math.PI / 2;
-    for (const k of [0, 1]) { const c = mesh(new THREE.CylinderGeometry(.003, .003, .06, 5), M.cord, g, side * .052, D.FORE - .06 - k * .02, -.012); c.rotation.z = .5; }
-    if (side < 0) [[M.bandB, 0], [M.bandR, 1], [M.bandO, 2]].forEach(([m, k]) => { const b = mesh(new THREE.TorusGeometry(.051, .006, 6, 20), m, g, 0, D.FORE - .046 - k * .013, 0); b.rotation.x = Math.PI / 2; });
-    return g;
-  }
-  // a right hand (the left is its mirror): palm down, fingers along -z, wrist at +z
-  function buildHand(M, side) {
-    const h = new THREE.Group(); h.name = side < 0 ? 'handL' : 'handR';
-    const inner = new THREE.Group(); inner.scale.x = side; h.add(inner);   // mirrored for the left
-    const palm = mesh(new THREE.SphereGeometry(.047, 20, 14), M.fur, inner); palm.scale.set(1, .64, 1.15);
-    const fingers = [];
-    for (let k = 0; k < 4; k++) {
-      const f = new THREE.Group(); f.position.set(-.031 + k * .021, -.004, -.046); inner.add(f);
-      const a = mesh(lathe([[0, 0], [.0115, .004], [.0118, .04], [0, .046]], 10), M.fur, f); a.rotation.x = -Math.PI / 2;
-      const j = new THREE.Group(); j.position.z = -.042; f.add(j);
-      const b = mesh(new THREE.SphereGeometry(.0125, 10, 8), M.fur, j, 0, 0, -.008); b.scale.set(1, 1, 1.5);
-      fingers.push([f, j]);
-    }
-    const th = new THREE.Group(); th.position.set(-.042, -.006, -.004); th.rotation.y = .7; inner.add(th);
-    const tm = mesh(new THREE.SphereGeometry(.015, 10, 8), M.fur, th, 0, 0, -.024); tm.scale.set(1, 1, 2.1);
-    h.userData.fingers = fingers; h.userData.thumb = th;
-    return h;
+    });
+    return out;
   }
 
   /* ---------- drawing cheaply ----------
@@ -279,13 +238,7 @@ const MONKEY = (() => {
     opts = opts || {};
     const M = materials(renderer);
     const root = new THREE.Group(); scene.add(root);
-    const P = {
-      head: buildHead(M), torsoL: buildTorsoHalf(M, -1), torsoR: buildTorsoHalf(M, 1),
-      upperL: buildUpper(M, -1), upperR: buildUpper(M, 1), foreL: buildFore(M, -1), foreR: buildFore(M, 1),
-      handL: buildHand(M, -1), handR: buildHand(M, 1),
-    };
-    for (const k in P) { P[k].userData.part = k; root.add(P[k]); }
-    for (const k in P) if (!/^hand/.test(k)) bake(P[k]);
+    const P = {}; for (const k of ['head', 'torsoL', 'torsoR', 'upperL', 'upperR', 'foreL', 'foreR', 'handL', 'handR']) { P[k] = build(k); P[k].userData.part = k; root.add(P[k]); }
     const tv = new V3(), yAxis = new V3(0, 1, 0);
     const between = (obj, a, b, sideV) => {   // put a +y part from a to b, its x axis toward sideV
       const d = tv.copy(b).sub(a), L = d.length(); d.divideScalar(L || 1);
@@ -334,8 +287,8 @@ const MONKEY = (() => {
         }
       });
     }
-    const setLayer = (part, layer) => P[part].traverse(o => { if (o.isMesh) o.layers.set(layer); });
+    const setLayer = (part, layer) => { P[part].userData.layerMask = 1 << layer; P[part].traverse(o => { if (o.isMesh) o.layers.set(layer); }); };
     return { root, P, pose, setLayer, D, M };
   }
-  return { make, D, materials, PROF, bake };
+  return { load, make, D, materials, bake, dress, solidsOf };
 })();

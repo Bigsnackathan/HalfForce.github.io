@@ -356,25 +356,26 @@ def weave():
 
 # ---------------------------------------------------------------- the avatar: quilted gambeson, fur, leather, felt
 def quilt():
-    """Quilted linen: puffed vertical channels with a stitched seam between each (0.5 m a tile)."""
+    """Quilted linen, neutral (the model colours it): soft puffed channels, a stitched seam between each (0.5 m a tile)."""
     rng = np.random.default_rng(91); S = 512
-    X = np.arange(S, dtype=F)
+    X = np.arange(S, dtype=F)[None, :]; Y = np.arange(S, dtype=F)[:, None]
     cw = S / 14.                               # about 3.5 cm channels (a whole number per tile, so it wraps)
-    t = (X % cw) / cw
-    puff = np.sin(np.pi * t) ** .55
-    weave = fbm(rng, S, S, 128, 128, 3)
-    lump = fbm(rng, S, S, 6, 32, 4)
-    hgt = np.tile(puff * 7, (S, 1)) * (.85 + .3 * lump) + weave * .8
-    seam = np.tile(np.exp(-((t - 0) * cw) ** 2 / 4) + np.exp(-((1 - t) * cw) ** 2 / 4), (S, 1))
-    stitch = (np.arange(S)[:, None] % 10 < 6).astype(F)          # dashed stitches down each seam
-    col = lerp((.70, .655, .55), (.86, .82, .71), np.tile(puff, (S, 1)) * .7 + weave * .3)
-    col *= (.94 + .1 * lump)[..., None]
-    col = col * (1 - (seam * .35)[..., None]) + np.array([.62, .58, .48], F) * (seam * stitch * .25)[..., None]
-    dirt = smooth(.6, .9, fbm(rng, S, S, 4, 4, 4))
-    col *= (1 - .06 * dirt)[..., None]
-    ao = cavity(hgt, 4, 3.)
-    col *= (1 - .45 * ao)[..., None]
-    save_rgb('quilt_col.jpg', col); save_normal('quilt_nrm.jpg', hgt, .55); save_grey('quilt_rgh.jpg', .9 + .05 * weave)
+    wob = (fbm(rng, S, S, 6, 8, 3) - .5) * 2.4
+    t = ((X + wob) % cw) / cw
+    puff = np.sin(np.pi * t) ** .6
+    weave = fbm(rng, S, S, 128, 128, 3); lump = fbm(rng, S, S, 9, 28, 4)
+    thr = .5 + .25 * np.sin(X * 2 * np.pi / 4) + .25 * np.sin(Y * 2 * np.pi / 4)     # the threads
+    wr = np.abs(fbm(rng, S, S, 20, 14, 3) - .5) * 2; wr = 1 - smooth(0, .22, wr)       # little puckers running in from the stitches
+    pucker = wr * (1 - puff) ** .7
+    hgt = puff * 6.5 * (.8 + .4 * lump) + weave * .7 + thr * .5 - pucker * 2.2
+    e = np.minimum(t, 1 - t) * cw
+    seam = np.exp(-e ** 2 / 5); stitch = (Y % 12 < 7).astype(F) * np.exp(-e ** 2 / 1.6)
+    v = .80 + .16 * puff + .05 * (weave - .5) + .05 * (thr - .5) + .08 * (lump - .5)
+    stain = smooth(.45, .85, fbm(rng, S, S, 4, 4, 4))
+    col = v[..., None] * lerp((1., .99, .97), (.93, .87, .76), stain * .7)
+    col = col * (1 - (seam * .2 + pucker * .1)[..., None]) + np.array([.55, .5, .4], F) * (stitch * .22)[..., None]
+    col *= (1 - .16 * cavity(hgt, 4, 3.))[..., None]
+    save_rgb('quilt_col.jpg', col); save_normal('quilt_nrm.jpg', hgt, .6); save_grey('quilt_rgh.jpg', .88 + .08 * weave)
 
 
 def fur():
@@ -391,7 +392,9 @@ def fur():
     hgt = np.clip(hgt, 0, 1.4)
     base = fbm(rng, S, S, 8, 8, 4)
     col = lerp((.13, .33, .08), (.36, .66, .22), np.clip(hgt * .7 + base * .3, 0, 1))
-    save_rgb('fur_col.jpg', col); save_normal('fur_nrm.jpg', wblur(hgt, .6) * 4, .5); save_grey('fur_rgh.jpg', .95 - .05 * hgt)
+    save_rgb('fur_col.jpg', col)
+    g = np.clip(.62 + .34 * hgt * (.75 + .5 * base), 0, 1); save_rgb('pelt_col.jpg', np.stack([g, g, g], 2))   # neutral: the model colours it
+    save_normal('fur_nrm.jpg', wblur(hgt, .6) * 4, .5); save_grey('fur_rgh.jpg', .95 - .05 * hgt)
 
 
 def leather():

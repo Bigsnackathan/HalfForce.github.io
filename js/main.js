@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.6.1';
+  const VERSION = '0.7.0';
   const TEST = location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -169,6 +169,8 @@
       // reset the dummy with X (left controller)
       if (i === 0 && c.gp.buttons[4] && c.gp.buttons[4].pressed && !xWas) dummy.reset();
       if (i === 0) xWas = !!(c.gp.buttons[4] && c.gp.buttons[4].pressed);
+      // Y (left controller): look under the dummy's clothes
+      if (i === 0) { const y = !!(c.gp.buttons[5] && c.gp.buttons[5].pressed); if (y && !yWas) { dummy.setView(dummy.view + 1); buzz(c, .3, 30); } yWas = y; }
     });
     const holding = [0, 1].map(i => sword.S.hands.some(h => h.i === i));
     /* your height: the game maps your real standing eye height (learned as you play) to EYE_VR above the ground, so
@@ -204,7 +206,7 @@
     });
     eye.copy(head); eyeQ.copy(hq);
   }
-  let gripWas = [false, false], xWas = false, swordTargets = [null, null], vrHands = [null, null];
+  let gripWas = [false, false], xWas = false, yWas = false, swordTargets = [null, null], vrHands = [null, null];
   const eye = new V3(), eyeQ = new THREE.Quaternion();
   const buzz = (c, v, ms) => { if (c && c.gp && c.gp.hapticActuators && c.gp.hapticActuators[0]) try { c.gp.hapticActuators[0].pulse(v, ms); } catch (e) {} };
   // a hand landing on something: a thud that sounds like the surface, and a buzz in that controller
@@ -276,6 +278,7 @@
     if (!started) return;
     if (e.code === 'KeyF') { const was = sword.S.state; sword.desktopToggle(avatar.torsoPos, avatar.torsoQuat); if (sword.S.state === 'held' && was !== 'held') drawT = { t: 0, p: sword.S.pos.clone(), q: sword.S.quat.clone() }; }
     if (e.code === 'KeyR') ring();
+    if (e.code === 'KeyN') dummy.setView(dummy.view + 1);   // clothed, muscles, skeleton and organs, skeleton
     if (e.code === 'KeyE') { const f = new V3(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); const p = camera.position.clone().addScaledVector(f, .7); if (p.distanceTo(DUMMY_AT.clone().setY(.5)) < 1.2) dummy.shove(p, f.multiplyScalar(40)); }
   });
   el.addEventListener('mousedown', e => { if (started && e.button === 0 && sword.S.state === 'held') swingT = 0; });
@@ -380,7 +383,8 @@
     // hits on the dummy: a thump, and a buzz in the hands holding the sword
     for (const ev of dummy.events.splice(0)) {
       const buzzAll = (a, ms) => { if (vr) sword.S.hands.forEach(h => buzz(bySide(h.i ? 'right' : 'left'), a, ms)); };
-      if (ev.cut) { fx.emit(Object.assign({ type: 'cut' }, ev)); cutFX(); buzzAll(1, 80); }
+      if (ev.redress) fx.emit({ type: 'redress', obj: ev.obj });
+      else if (ev.cut) { fx.emit(Object.assign({ type: 'cut' }, ev)); cutFX(); buzzAll(1, 80); }
       else if (ev.wound) { fx.emit(Object.assign({ type: 'wound' }, ev)); if (ev.kind === 'slash') { cutFX(.55); buzzAll(.8, 50); } else buzzAll(.25, 20); }
       else if (ev.stab) { fx.emit(Object.assign({ type: 'stab' }, ev)); cutFX(.7); buzzAll(1, 90); }
       else if (ev.unstab) { fx.emit(Object.assign({ type: 'unstab' }, ev)); buzzAll(.6, 60); }

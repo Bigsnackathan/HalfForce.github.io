@@ -28,30 +28,35 @@
 <div id="title">
   <h1>HALF <span>FORCE</span></h1>
   <p>The Yard — a walled fighting yard. Walk it, climb to the gallery, get the measure of the pit.</p>
-  <div class="btns"><button id="play">TRAINING</button><button id="vr" class="gone">ENTER VR</button></div>
-  <div id="keys">WASD move · mouse look · shift run · space jump · V third person<br>F draw / sheathe the sword · click swing · E shove · R reset the dummy (or ring the bell)<br>VR: push off the ground and walls with your hands · right stick snap turn<br>reach over your right shoulder and squeeze grip to draw · second hand on the grip · let go at the shoulder to sheathe · X resets the dummy<br>Phone: left thumb moves · right thumb looks · tap to jump</div>
+  <div class="btns"><button id="play" disabled>LOADING…</button><button id="vr" class="gone">ENTER VR</button></div>
+  <div id="keys">WASD move · mouse look · shift run · space jump · V third person<br>F draw / sheathe the sword · click swing · E shove · R reset the dummy (or ring the bell) · N anatomy view<br>VR: push off the ground and walls with your hands · right stick snap turn<br>reach over your right shoulder and squeeze grip to draw · second hand on the grip · let go at the shoulder to sheathe · X resets the dummy · Y anatomy view<br>Phone: left thumb moves · right thumb looks · tap to jump</div>
 </div>
 <div id="hud" class="gone">THE YARD</div>
 <div id="ver"></div>
 <script src="vendor/three.min.js"></script>
 <script src="vendor/cannon.js"></script>
-<script src="js/world.js?v=0.6.1"></script>
-<script src="js/arena.js?v=0.6.1"></script>
-<script src="js/gorilla.js?v=0.6.1"></script>
-<script src="js/monkey.js?v=0.6.1"></script>
-<script src="js/slicer.js?v=0.6.1"></script>
-<script src="js/avatar.js?v=0.6.1"></script>
-<script src="js/phys.js?v=0.6.1"></script>
-<script src="js/sword.js?v=0.6.1"></script>
-<script src="js/dummy.js?v=0.6.1"></script>
-<script src="js/gait.js?v=0.6.1"></script>
-<script src="js/mirror.js?v=0.6.1"></script>
-<script src="js/fx/core.js?v=0.6.1"></script>
-<script src="js/fx/materials.js?v=0.6.1"></script>
-<script src="js/fx/particles.js?v=0.6.1"></script>
-<script src="js/fx/environment.js?v=0.6.1"></script>
-<script src="js/fx/character.js?v=0.6.1"></script>
-<script src="js/fx/fx.js?v=0.6.1"></script>
-<script src="js/main.js?v=0.6.1"></script>
+<script src="js/world.js?v=0.7.0"></script>
+<script src="js/arena.js?v=0.7.0"></script>
+<script src="js/gorilla.js?v=0.7.0"></script>
+<script src="vendor/earcut.min.js"></script>
+<script src="js/monkey.js?v=0.7.0"></script>
+<script src="js/slicer.js?v=0.7.0"></script>
+<script src="js/avatar.js?v=0.7.0"></script>
+<script src="js/phys.js?v=0.7.0"></script>
+<script src="js/sword.js?v=0.7.0"></script>
+<script src="js/dummy.js?v=0.7.0"></script>
+<script src="js/gait.js?v=0.7.0"></script>
+<script src="js/mirror.js?v=0.7.0"></script>
+<script src="js/fx/core.js?v=0.7.0"></script>
+<script src="js/fx/materials.js?v=0.7.0"></script>
+<script src="js/fx/particles.js?v=0.7.0"></script>
+<script src="js/fx/environment.js?v=0.7.0"></script>
+<script src="js/fx/character.js?v=0.7.0"></script>
+<script src="js/fx/fx.js?v=0.7.0"></script>
+<script>
+// the sculpted body first, then the game
+MONKEY.load('models/monkey.bin?v=0.7.0').then(() => { const s = document.createElement('script'); s.src = 'js/main.js?v=0.7.0'; document.body.appendChild(s); })
+  .catch(e => { const b = document.querySelector('button'); if (b) b.textContent = 'COULD NOT LOAD - REFRESH'; console.error(e); });
+</script>
 </body>
 </html>

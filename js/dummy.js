@@ -20,15 +20,15 @@ function makeDummy(scene, renderer, phys, opts) {
     ['upperL', 'foreL', () => new V3(0, MONKEY.D.UP, 0), 'elL'], ['upperR', 'foreR', () => new V3(0, MONKEY.D.UP, 0), 'elR'],
     ['foreL', 'handL', () => new V3(0, MONKEY.D.FORE, 0), 'wrL'], ['foreR', 'handR', () => new V3(0, MONKEY.D.FORE, 0), 'wrR'],
   ];
-  let mk, pieces, joints, mode, bal, t, lock, cutGeos, origGeos;
+  let mk, pieces, joints, mode, bal, t, lock, view = 0;
   const yawQ = new Q().setFromAxisAngle(new V3(0, 1, 0), HOME_YAW);
   const events = [];
 
   /* ---------- building and resetting ---------- */
   function build() {
     mk = MONKEY.make(scene, renderer);
-    origGeos = []; mk.root.traverse(o => { if (o.isMesh) origGeos.push(o.geometry); });
-    pieces = []; joints = []; cutGeos = []; mode = 'stand'; t = Math.random() * 10;
+    if (view) for (const k in mk.P) { mk.P[k].userData.view = view; MONKEY.dress(mk.P[k]); }
+    pieces = []; joints = []; mode = 'stand'; t = Math.random() * 10;
     bal = { x: new V3(), v: new V3(), tilt: new V3(), tv: new V3(), look: 0 };
     for (const k in mk.P) addPiece(mk.P[k], k, MASS[k], true);
     stand(0);
@@ -52,14 +52,12 @@ function makeDummy(scene, renderer, phys, opts) {
   function removePiece(p) {
     phys.W.removeBody(p.body);
     scene.remove(p.obj); p.obj.parent && p.obj.parent.remove(p.obj);
-    p.obj.traverse(o => { if (o.isMesh && o.userData.cutGeo) o.geometry.dispose(); });
+    p.obj.traverse(o => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); });   // (a whole part's geometry is shared by every monkey)
     const k = pieces.indexOf(p); if (k >= 0) pieces.splice(k, 1);
   }
   function reset() {
     for (const j of joints) phys.W.removeConstraint(j.c);
     for (const p of pieces.slice()) removePiece(p);
-    // the original model's geometry belongs to this dummy alone: free it (materials are shared and kept)
-    for (const g of origGeos) g.dispose();
     scene.remove(mk.root);
     build();
   }
@@ -162,11 +160,25 @@ function makeDummy(scene, renderer, phys, opts) {
   /* part: one of cutTargets(); plane: world plane of the stroke; dir: the blade's direction of travel.
      Returns the two new pieces' objects, or null if the plane missed. */
   function cut(part, plane, dir, speed) {
+    // the two halves of the torso are one body to a sword: a stroke that goes through one goes through both
+    const p0 = part.userData.piece, L0 = p0 && joints.find(j => j.lock && (j.a === p0 || j.b === p0)) || (mode === 'stand' && p0 && /^torso[LR]$/.test(p0.name) ? { a: p0, b: pieces.find(q => q.name === (p0.name === 'torsoL' ? 'torsoR' : 'torsoL')) } : null);
+    const mate = L0 && (L0.a === p0 ? L0.b : L0.a), r = cutOne(part, plane, dir, speed);
+    if (!r || !mate || !pieces.includes(mate)) return r;
+    const r2 = cutOne(mate.obj, plane, dir, speed);
+    if (!r2) { open(mate); return r; }                     // it missed the other half: what was the join can now be seen into
+    // rejoin left to right above and below the cut
+    for (const j of joints.filter(j => j.lock)) { const n = [j.a, j.b].map(q => q.obj); if ([...r, ...r2].some(o => n.includes(o))) { phys.W.removeConstraint(j.c); joints.splice(joints.indexOf(j), 1); } }
+    const at = o => { const c = new V3(); o.userData.box.getCenter(c); return plane.distanceToPoint(c.applyMatrix4(o.matrixWorld)) >= 0; };
+    for (const o of r) { const m = r2.find(q => at(q) === at(o)), A = o.userData.piece, B = m && m.userData.piece; if (!A || !B || !pieces.includes(A) || !pieces.includes(B)) continue; const c = new C.LockConstraint(A.body, B.body); c.collideConnected = false; phys.W.addConstraint(c); joints.push({ c, a: A, b: B, lock: true }); }
+    return r;
+  }
+  // a whole piece whose inside has come into view (the other torso half was cut away)
+  function open(p) { const U = p.obj.userData; if (U.open || !U.src) return; U.open = true; MONKEY.dress(p.obj); events.push({ redress: p.name, obj: p.obj }); }
+  function cutOne(part, plane, dir, speed) {
     const p = part.userData.piece; if (!p || !pieces.includes(p)) return null;   // (a piece the budget already removed)
     if (mode === 'stand') { toRagdoll(dir); }
-    const res = SLICER.slicePart(part, plane, MONKEY.materials(renderer).flesh);
+    const res = SLICER.slicePart(part, plane);
     if (!res) return null;
-    for (const side of [res.pos, res.neg]) { side.traverse(o => { if (o.isMesh) o.userData.cutGeo = true; }); MONKEY.bake(side); side.traverse(o => { if (o.isMesh) o.userData.cutGeo = true; }); }
     // which side keeps the body: the heavier one
     const vol = g => { const b = SLICER.localBox(g), s = new V3(); b.getSize(s); return s.x * s.y * s.z; };
     scene.add(res.pos); scene.add(res.neg);
@@ -205,7 +217,7 @@ function makeDummy(scene, renderer, phys, opts) {
      more along the same line (a cut whose plane matches, within a few cm) deepens it, and when it's through the part,
      the part comes apart along it. A light hit or a few saw strokes: a gash. A hard clean hit through a thin part:
      it's off. The deeper the gash, the wider it opens and the more it bleeds (fx.js draws it). */
-  const woundRay = new THREE.Raycaster(); woundRay.layers.enableAll();
+  const woundRay = new THREE.Raycaster(); woundRay.layers.enableAll(); woundRay.all = true;   // (every surface along the ray: how thick the part is)
   function wound(part, plane, at, dirIn, gain, kind, speed) {
     const p = part.userData.piece; if (!p || !pieces.includes(p)) return null;
     part.updateMatrixWorld();
@@ -213,7 +225,7 @@ function makeDummy(scene, renderer, phys, opts) {
     const ld = dirIn.clone().transformDirection(inv), s = new V3(); part.userData.box.getSize(s);
     // how far in the edge has to go: through the part's real body along the cut (first surface in to last out)
     let thick = Math.abs(ld.x) * s.x + Math.abs(ld.y) * s.y + Math.abs(ld.z) * s.z;
-    const meshes = []; part.traverse(o => { if (o.isMesh && !o.userData.render && !o.userData.cap) meshes.push(o); });
+    const meshes = []; part.traverse(o => { if (o.isMesh) meshes.push(o); });
     woundRay.set(at.clone().addScaledVector(dirIn, -.35), dirIn); woundRay.far = .9;
     const hs = woundRay.intersectObjects(meshes, false);
     if (hs.length >= 2) thick = THREE.MathUtils.clamp(hs[hs.length - 1].distance - hs[0].distance, .03, thick);
@@ -227,7 +239,9 @@ function makeDummy(scene, renderer, phys, opts) {
     if (frac >= 1) {
       // through: cut along the wound's own line
       const nW = w.n.clone().transformDirection(part.matrixWorld), pW = w.at.clone().applyMatrix4(part.matrixWorld);
-      const res = cut(part, new THREE.Plane().setFromNormalAndCoplanarPoint(nW, pW), dirIn, Math.max(speed || 3, 3));
+      // (the blade meets the collision box, which is a little bigger than the body: if the line only grazes it, move it inward)
+      const mid = new V3(); part.userData.box.getCenter(mid).applyMatrix4(part.matrixWorld);
+      let res = null; for (const k of [0, .3, .6]) { res = cut(part, new THREE.Plane().setFromNormalAndCoplanarPoint(nW, pW.clone().lerp(mid, k)), dirIn, Math.max(speed || 3, 3)); if (res) break; }
       if (res) return { severed: res };
     }
     events.push({ wound: p.name, kind, obj: part, at: at.clone(), n: plane.normal.clone(), dirIn: dirIn.clone(), depth: w.depth, frac, gain, w, speed: speed || 0 });
@@ -245,6 +259,12 @@ function makeDummy(scene, renderer, phys, opts) {
   function ghostSword(p, on) {
     if (on) { p.lodged = true; p.ghost = 0; p.body.collisionFilterMask &= ~phys.G.SWORD; }
     else { p.lodged = false; p.ghost = performance.now() + 200; }   // a moment to clear the hole, then solid again
+  }
+  // what the dummy shows: 0 clothed, 1 muscles, 2 skeleton and organs, 3 skeleton. Cuts work the same in each.
+  function setView(v) {
+    view = ((v % 4) + 4) % 4;
+    for (const p of pieces) { p.obj.userData.view = view; MONKEY.dress(p.obj); events.push({ redress: p.name, obj: p.obj }); }
+    return view;
   }
   const massShare = (a, b) => { const va = SLICER.localBox(a), vb = SLICER.localBox(b), sa = new V3(), sb = new V3(); va.getSize(sa); vb.getSize(sb); const A = sa.x * sa.y * sa.z, B = sb.x * sb.y * sb.z; return A / (A + B + 1e-9); };
   // keep the number of loose pieces within budget: the oldest small pieces that hold no joint go first
@@ -283,5 +303,5 @@ function makeDummy(scene, renderer, phys, opts) {
     if (best) best.body.applyImpulse(new C.Vec3(impulse.x, impulse.y, impulse.z), new C.Vec3(point.x, point.y, point.z));
   }
   build();
-  return { preStep, postStep, cut, wound, stab, pieceOf, ghostSword, cutTargets, partOfBody, reset, shove, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
+  return { preStep, postStep, cut, wound, stab, pieceOf, ghostSword, setView, get view() { return view; }, cutTargets, partOfBody, reset, shove, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
 }

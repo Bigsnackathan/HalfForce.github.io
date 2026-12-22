@@ -81,18 +81,11 @@ FX.RagdollEffectIntegration = class {
       if (!obj) return;
       this.ch.fork(ev.from, obj);
       // the cut face on this piece: its centre and outward normal, in the piece's frame
-      let cap = null, area = 0;
-      obj.traverse(o => { if (o.isMesh && o.userData.cap) { const g = o.geometry; g.computeBoundingBox(); const s = new THREE.Vector3(); g.boundingBox.getSize(s); const a = s.x * s.y + s.y * s.z + s.z * s.x; if (a > area) { area = a; cap = o; } } });
-      if (!cap) return;
-      const g = cap.geometry, c = new THREE.Vector3(), nrm = new THREE.Vector3(), N = g.attributes.normal;
-      g.boundingBox.getCenter(c);
-      for (let i = 0; i < N.count; i++) nrm.x += N.getX(i), nrm.y += N.getY(i), nrm.z += N.getZ(i);
-      if (nrm.lengthSq() < 1e-9) return;
-      nrm.normalize();
-      const size = Math.sqrt(area / 3);
+      const sec = obj.userData.section; if (!sec) return;
+      const c = sec.centre.clone(), nrm = sec.normal.clone(), size = sec.size;
       // the fresh face is wet with blood, pooling unevenly over it
       const cc = this.ch.get(obj);
-      if (cc) for (let k = 0; k < 2; k++) cc.add(c.clone().addScaledVector(new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5), size * .5), null, size * FX.rand(.45, .8), 0, FX.rand(.4, .6), .8, 7);
+      if (cc) for (let k = 0; k < 2; k++) cc.add(c.clone().addScaledVector(new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5), size * .5), null, size * FX.rand(.3, .5), 0, FX.rand(.35, .55), .8, 7);
       const E = this.pool.acquire(true); if (!E) return;
       E.obj = obj; E.body = ev.bodies ? ev.bodies[k] : null; E.lp.copy(c); E.ln.copy(nrm); E.size = size;
       E.age = 0; E.life = FX.rand(3, 6) * Math.min(1.4, .6 + size * 6); E.tau = FX.rand(.6, 1.4); E.rate0 = FX.rand(90, 170) * Math.min(1.5, .5 + size * 8); E.acc = 0; E.phase = Math.random() * 6; E.run = FX.rand(.05, .25);
