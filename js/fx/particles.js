@@ -39,7 +39,7 @@ FX.ProceduralParticleSystem = class {
   }
   setQuality(Q) { this.Q = Q; this.pool.setLimit(Q.particles); }
   // how much of a burst to make: the quality budget, and fewer far from the eye (LOD)
-  lod(pos) { const d = pos.distanceTo(this.camPos); return this.Q.spawn * THREE.MathUtils.clamp(1.25 - d / 9, .25, 1); }
+  lod(pos) { const d = pos.distanceTo(this.camPos); return this.Q.spawn * (this.amount === undefined ? 1 : this.amount) * THREE.MathUtils.clamp(1.25 - d / 9, .25, 1); }
   /* A burst. o: { count, dir, spread (rad), speed: [a, b], size: [a, b] (radius, m), inherit: base velocity,
      colors: [THREE.Color, THREE.Color] (each particle a random mix), jitter (m, start offset), sec (secondary) } */
   spawn(type, pos, o) {

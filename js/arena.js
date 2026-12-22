@@ -132,7 +132,7 @@ function buildArena(scene, PH, renderer) {
     if (!bins.has(key)) bins.set(key, { mat, list: [], noShadow: opt && opt.noShadow });
     bins.get(key).list.push({ geo: geo.index ? geo.toNonIndexed() : geo, m4 });
   }
-  function flush() {
+  function flush(into) {
     for (const { mat, list, noShadow } of bins.values()) {
       let n = 0; for (const { geo } of list) n += geo.attributes.position.count;
       const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2), C = mat.vertexColors ? new Float32Array(n * 3) : null;
@@ -150,8 +150,9 @@ function buildArena(scene, PH, renderer) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
       if (C) g.setAttribute('color', new THREE.BufferAttribute(C, 3));
-      const m = new THREE.Mesh(g, mat); m.castShadow = !noShadow; m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m);
+      const m = new THREE.Mesh(g, mat); m.castShadow = !noShadow; m.receiveShadow = true; m.matrixAutoUpdate = false; (into || scene).add(m);
     }
+    bins.clear();
   }
   // box with world-scale UVs (tile metres per texture repeat; 0 = stretch once)
   function boxGeo(w, h, d, tile) {
@@ -542,6 +543,7 @@ function buildArena(scene, PH, renderer) {
   }
 
   out.MAT = MAT;
+  out.kit = { put, flush, mtx, boxGeo, flipV, canvasTex, std };   // (the market is built with the same tools)
   out.bounds = { X, Z, FX, FZ };
   out.spawn = [{ x: 0, z: .4, h: 0 }, { x: -1.6, z: .7, h: .5 }, { x: 1.6, z: .3, h: -.5 }, { x: 1.2, z: -1.4, h: 2.6 }, { x: -1.5, z: -1.5, h: 2.0 }];
   return out;

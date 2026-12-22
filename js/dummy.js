@@ -107,7 +107,7 @@ function makeDummy(scene, renderer, phys, opts) {
     if (vn < .25) return;
     events.push({ part: p.name, speed: vn, pos: new V3(p.body.position.x, p.body.position.y, p.body.position.z) });
     if (mode !== 'stand') return;
-    const om = other.mass || 2;   // static (0) means the dummy hit the yard
+    const om = (other.mass || 2) * (other.power || 1);   // static (0) means the dummy hit the yard
     if (!other.mass) return;
     const n = e.contact.ni; const sgn = e.contact.bi === p.body ? -1 : 1;
     const J = new V3(n.x, n.y, n.z).multiplyScalar(sgn * vn * om);

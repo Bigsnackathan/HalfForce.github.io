@@ -28,6 +28,19 @@ A fast edge-on hit **cuts** the dummy: the mesh is split along the blade's plane
 capped (stylized cotton stuffing, no anatomy). Pieces keep falling with physics and can be cut again (capped at 26
 pieces). **R**, the **X** button, or ringing the **bell** by the pit rebuilds the dummy and frees every cut mesh.
 
+## The market, coins and crates
+Put someone out cold (fists, shoves, anything blunt) and you get **5** of the silver coin with the dizzy face; kill them and
+you get **5** of the red coin with the skull. One reward per opponent; the bell brings a fresh one. The **gate** in the yard
+wall leads to the **market**, a medieval square with two stalls. Four crates: *scrap* (10 silver), *iron* (25 silver),
+*knight's* (20 red) and *royal* (50 red). Better crates look the part and hold better weapons; the odds are on the sign.
+There are 17 weapons, edged and blunt; rolling one you already own pays part of the price back. The tailor sells hats, masks,
+collars, capes and a shield: stand by one to try it on in the mirror. In VR touch a thing and squeeze; on desktop press E.
+
+**The menu** is on your left wrist: the left controller's menu button, or a tap on the watch. Point with the right hand and
+pull the trigger, or poke it. It has your weapons and where you carry them, clothes, name, fur and cloth colours, settings
+(sound, blood, slow motion, turning, buzz, shadows, name tag, new opponents, height) and travel. On desktop it's **M**.
+Everything is saved in the browser it was earned in.
+
 ## Movement (VR)
 Gorilla Tag style, after Another Axiom's open-source GorillaLocomotion (MIT): no sticks. Your hands collide with
 everything; a hand that touches stays put, and pushing or pulling on it moves your body. Let go while moving and you
@@ -73,7 +86,7 @@ until it drops (an arm cut most of the way through drops it at once).
 
 ## Controls
 - **Desktop:** click to look · WASD move · Shift run · Space jump · V third person
-- **Desktop (training):** F draw / sheathe · click swing · E shove · R reset the dummy
+- **Desktop (training):** F draw / sheathe · click swing, or punch with empty hands · M menu · E shove, or use a gate or a counter · R reset the dummy
 - **VR:** push off the ground and walls with your hands · right stick snap turn · grip/trigger close the hands · grip over the right shoulder draws the sword · X resets the dummy
 - **Phone:** left thumb moves · right thumb looks · tap to jump
 
@@ -85,6 +98,8 @@ until it drops (an arm cut most of the way through drops it at once).
 - `js/gait.js` — procedural knuckle-walk; `js/gorilla.js` — VR locomotion
 - `js/phys.js` — cannon.js world; `js/sword.js` — sword, scabbard, grips, cutting; `js/dummy.js` — training dummy
 - `js/slicer.js` — runtime cutting: each tissue split and capped (triangulation: `vendor/earcut.min.js`, ISC)
+- `js/bank.js` — coins and the save; `js/arms.js` — weapons, crates and odds; `js/wear.js` — clothes and dyes
+- `js/market.js` — the market; `js/menu.js` — the menu and the watch; `js/realm.js` — rewards, buying, travel
 - `js/fx/` — effects: `core.js` (quality, pooling, impact detection), `particles.js`, `materials.js` (dynamic
   materials, surface and clothing controllers), `environment.js` (marks on the yard), `character.js` (character and
   ragdoll integration), `fx.js` (what each kind of impact looks like)

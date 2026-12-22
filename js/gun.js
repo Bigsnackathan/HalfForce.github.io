@@ -138,7 +138,9 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
   /* ---------- hands ---------- */
   const SLIDE_AT = new V3(0, .066, .022), STEADY_AT = new V3(-.004, -.012, -.022), BASE_AT = MC.clone().addScaledVector(UP, -MAGLEN / 2 - .004);
   // squeeze of hand i at p (world). Returns true if it took hold of something of the gun's
+  let worn = true;   // (off: you left it at home)
   function tryGrab(i, p, quat) {
+    if (!worn && S.where !== 'hand') return false;
     if (S.where === 'hand') {
       if (i === S.main) return true; if (S.role) return false; const l = toGun(p), opt = [];
       const z = clamp(l.z, -.11, .045), ds = Math.hypot(l.x, l.y - .068, l.z - z); if (ds < .062 && l.y > .03) opt.push(['slide', ds - .01]);
@@ -217,7 +219,7 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
     // place everything
     gun.position.copy(S.pos); gun.quaternion.copy(S.quat); slide.position.z = S.x; trigger.rotation.x = -.36 * clamp(S.trig, 0, 1); trigger.rotation.x *= -1; hammer.rotation.x = S.cocked || S.x > .01 ? .95 : 0; stop.rotation.x = S.lock ? -.14 : 0;
     chambered.visible = !!S.chamber; chambered.children[chambered.children.length - 1].visible = S.chamber === 'live';
-    if (S.mag) placeMag(S.mag); mount(holster, HOLSTER); mount(pouch, POUCH);
+    if (S.mag) placeMag(S.mag); mount(holster, HOLSTER); mount(pouch, POUCH); { const on = worn || S.where === 'hand'; gun.visible = worn || S.where !== 'holster'; holster.visible = pouch.visible = on; if (S.mag) S.mag.obj.visible = gun.visible; }
     // loose brass
     loose.forEach((L, i) => { const b = L.body; if (L.still && b.sleepState === 2) return; L.still = b.sleepState === 2; m4.compose(v0.set(b.position.x, b.position.y, b.position.z), q0.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w), ONE); caseI.setMatrixAt(i, L.live ? NIL : m4); for (const o of liveI) o.setMatrixAt(i, L.live ? m4 : NIL); caseI.instanceMatrix.needsUpdate = true; for (const o of liveI) o.instanceMatrix.needsUpdate = true; });
     fly(wdt); glow(dt);
@@ -277,5 +279,5 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
   }
   function reset() { for (const m of mags) if (m !== S.mag && !props.held.some(h => h && h.item === m.item)) { m.where = 'spare'; m.obj.visible = false; park(m.item, -61 - mags.indexOf(m)); } loose.forEach((L, i) => { L.still = true; L.body.position.set(0, -70, 0); L.body.sleep(); for (const o of [caseI, ...liveI]) { o.setMatrixAt(i, NIL); o.instanceMatrix.needsUpdate = true; } }); if (S.where === 'loose') { S.where = 'holster'; park(item, -58); } }
   mags.slice(1).forEach(m => park(m.item, -61 - mags.indexOf(m)));
-  return { S, HOLD, obj: gun, slide, mags, shots, loose, item, GRIP, UP, MC, BORE, HOLSTER, POUCH, TRAVEL, OUT, tryGrab, letGo, holds, dropMag, slideStop, freshMag, holdMag, seat, update, handPoses, reset, toWorld, toGun, hipPos, launch, show, CAP };
+  return { set worn(v) { worn = v; }, get worn() { return worn; }, S, HOLD, obj: gun, slide, mags, shots, loose, item, GRIP, UP, MC, BORE, HOLSTER, POUCH, TRAVEL, OUT, tryGrab, letGo, holds, dropMag, slideStop, freshMag, holdMag, seat, update, handPoses, reset, toWorld, toGun, hipPos, launch, show, CAP };
 }

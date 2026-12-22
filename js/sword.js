@@ -10,28 +10,46 @@ function makeSword(scene, renderer, phys, opts) {
   const V3 = THREE.Vector3, Q = THREE.Quaternion, C = CANNON;
   const M = MONKEY.materials(renderer);
   const L = { POMMEL: -.125, GRIP0: -.1, GRIP1: .085, GUARD: .1, TIP: .9, BLADE0: .11 };
-  const GRIPS = [.045, -.055];   // where the first and second hand hold (along the sword's +y)
+  const GRIPS = [.045, -.055];   // where the first and second hand hold (along the sword's +y; changes with the weapon)
 
   /* ---------- the model (sword frame: origin at the middle of the grip, +y to the tip, blade flat in the x-y plane) ---------- */
   const obj = new THREE.Group(); scene.add(obj);
-  KIT.sword(obj, M, L);
+  KIT.sword(obj, M, L); let DEF = null;   // (the weapon it is now: arms.js; null for the first longsword)
   // the scabbard lives on the torso; the sword slides into it
   const scab = new THREE.Group(); scene.add(scab);
   const MOUNT = { a: new V3(-.42, -.285, .175), b: new V3(.168, .243, .175) };   // torso frame: tip end at the left hip, mouth over the right shoulder
-  {
-    const dir = MOUNT.b.clone().sub(MOUNT.a), len = dir.length(); dir.normalize();
-    const g = new THREE.Group(); g.position.copy(MOUNT.a); g.quaternion.setFromUnitVectors(new V3(0, 1, 0), dir); scab.add(g);
-    KIT.scabbard(g, M, len);
+  const CARRY = { right: [[-.42, -.285, .175], [.168, .243, .175]], left: [[.42, -.285, .175], [-.168, .243, .175]], hip: [[-.3, -.29, .6], [-.225, -.1, -.1]] };
+  // what holds it on you: a scabbard as long as the blade, or for hafted and curved things a pair of leather loops
+  function holster(carry) {
+    const [a, b] = CARRY[carry] || CARRY.right; MOUNT.b.set(...b); const dir = MOUNT.b.clone().sub(new V3(...a)).normalize(), bare = DEF && (L.haft || DEF.id === 'sabre'), len = bare ? .3 : L.TIP - L.GUARD; MOUNT.a.copy(MOUNT.b).addScaledVector(dir, -len);
+    for (const c of scab.children.slice()) { scab.remove(c); c.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); } const g = new THREE.Group(); g.position.copy(MOUNT.a); g.quaternion.setFromUnitVectors(new V3(0, 1, 0), dir); const f = new THREE.Vector3(0, 0, 1).applyQuaternion(g.quaternion); scab.add(g);
+    if (!bare) { KIT.scabbard(g, M, len); if (DEF) { g.children.forEach(c => c.scale.x *= Math.max(.85, DEF.w / .0275)); } }
+    else for (const y of [len - .035, len - .2]) { KIT.mesh(KIT.turn([[.026, y - .012], [.03, y - .012], [.03, y + .012], [.026, y + .012]], 18, { tile: .12 }), M.leather, g); KIT.mesh(KIT.plank(.05, .03, .02, .12, .003), M.leather, g, 0, y, carry === 'hip' ? .02 : -.03); }
+    MONKEY.bake(scab); return f;
   }
-
-  MONKEY.bake(obj); MONKEY.bake(scab);   // draw the sword and scabbard as one mesh per material
+  holster('right'); MONKEY.bake(obj);   // draw the sword and scabbard as one mesh per material
 
   /* ---------- physics body ---------- */
   const body = new C.Body({ mass: 1.4, collisionFilterGroup: phys.G.SWORD, collisionFilterMask: phys.G.STATIC | phys.G.DUMMY | phys.G.PIECE, linearDamping: .05, angularDamping: .2 });
-  body.addShape(new C.Box(new C.Vec3(.022, (L.TIP - L.BLADE0) / 2, .006)), new C.Vec3(0, (L.TIP + L.BLADE0) / 2, 0));
-  body.addShape(new C.Box(new C.Vec3(.1, .009, .011)), new C.Vec3(0, L.GUARD, 0));
-  body.addShape(new C.Box(new C.Vec3(.016, (L.GRIP1 - L.GRIP0) / 2, .016)), new C.Vec3(0, (L.GRIP0 + L.GRIP1) / 2, 0));
-  body.addShape(new C.Sphere(.026), new C.Vec3(0, L.POMMEL, 0));
+  function shapes() {
+    body.shapes.length = body.shapeOffsets.length = body.shapeOrientations.length = 0; const w = DEF ? DEF.w : .0275, h = !!(DEF && L.haft), y0 = L.BLADE0, y1 = L.TIP;
+    body.addShape(new C.Box(new C.Vec3(h ? w * .8 : w * .8, (y1 - y0) / 2, h ? (DEF.edge ? .012 : Math.min(.04, w * .7)) : .006)), new C.Vec3(DEF && DEF.edge && h && DEF.id !== 'kingsplitter' ? w * .3 : 0, (y1 + y0) / 2, 0));
+    if (h) body.addShape(new C.Box(new C.Vec3(.014, (y0 - L.GRIP1) / 2, .014)), new C.Vec3(0, (y0 + L.GRIP1) / 2, 0)); else body.addShape(new C.Box(new C.Vec3(.1, .009, .011)), new C.Vec3(0, L.GUARD, 0));
+    body.addShape(new C.Box(new C.Vec3(.016, (L.GRIP1 - L.GRIP0) / 2, .016)), new C.Vec3(0, (L.GRIP0 + L.GRIP1) / 2, 0));
+    body.addShape(new C.Sphere(.026), new C.Vec3(0, L.POMMEL, 0));
+    body.mass = DEF ? DEF.mass : 1.4; body.updateMassProperties(); body.updateBoundingRadius(); body.aabbNeedsUpdate = true; body.power = DEF && DEF.hit ? DEF.hit : 1;
+  }
+  shapes();
+  /* Swap it for another weapon (arms.js), carried 'right', 'left' or at the 'hip'. Whatever it was doing, the new one
+     starts on your back. Returns true if the model changed. */
+  function equip(def, carry) {
+    const same = DEF === def; if (S.lodge) unlodge(false); if (S.state !== 'mounted' && !same) { S.hands = []; S.state = 'mounted'; removeBody(); }
+    if (!same) {
+      DEF = def; for (const k in L) delete L[k]; Object.assign(L, def.L); GRIPS[0] = L.G1 === undefined ? .045 : L.G1; GRIPS[1] = L.G2 === undefined ? -.055 : L.G2;
+      for (const c of obj.children.slice()) { obj.remove(c); c.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); } def.build(obj, ARMS.T, L, M); obj.updateMatrixWorld(true); MONKEY.bake(obj); shapes();
+    }
+    holster(carry); return !same;
+  }
   body.allowSleep = false;
   body.fx = { kind: 'sword', mat: 'metal', obj };
   // contacts between the blade and the dummy, queued during the physics step and judged after it
@@ -73,7 +91,7 @@ function makeSword(scene, renderer, phys, opts) {
     const zBack = new V3(0, 0, 1).applyQuaternion(torsoQuat);
     const x = new V3().crossVectors(y, zBack).normalize(), z = new V3().crossVectors(x, y);
     outQ.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-    outP.copy(b).addScaledVector(up, L.GUARD + .012);              // the guard rests on the mouth
+    outP.copy(b).addScaledVector(up, L.haft ? .09 : L.GUARD + .012);              // the guard rests on the mouth
     return { a, b };
   }
   const gripWorld = (y, out) => (out || new V3()).set(0, y, 0).applyQuaternion(S.quat).add(S.pos);
@@ -236,7 +254,7 @@ function makeSword(scene, renderer, phys, opts) {
       for (const k of [0, 1]) { S.vPrev[k].copy(S.v[k]); S.v[k].copy(S.blade[k]).sub(S.prevBlade[k]).divideScalar(dt); if (S.v[k].length() > 20) S.v[k].setLength(20); }
       const v = S.blade[1].clone().sub(S.prevBlade[1]).divideScalar(dt);
       S.speed = v.length();
-      if ((S.state === 'held' || S.state === 'free') && dummy) { contactCuts(dummy, dt); if (S.speed > 3.2 && !S.lodge) findCuts(dt, dummy); }
+      if ((S.state === 'held' || S.state === 'free') && dummy) { contactCuts(dummy, dt); if (S.speed > 3.2 && !S.lodge && !(DEF && !DEF.edge)) findCuts(dt, dummy); }
     }
     pending.length = 0;
   }
@@ -262,13 +280,14 @@ function makeSword(scene, renderer, phys, opts) {
   }
   /* How deep one hit cuts (m): a tap ~nothing, a firm hit a gash, a real swing goes through. At the edge: 3 m/s ~8 cm
      (a deep gash, a hand or forearm off), 5 m/s ~19 cm (an arm, the head), 7 m/s ~30 cm (through the torso). */
-  const slashDepth = sp => Math.max(0, Math.min(.5, (sp - 1.6) * .055));
+  const slashDepth = sp => Math.max(0, Math.min(.5, (sp - 1.6) * .055 * (DEF && DEF.cut || 1)));
   /* The blade against the dummy this frame:
      - point first (the tip, moving along the blade, not much sideways): a stab, and the blade stays in;
      - the edge moving into it: a slash, which opens a wound as deep as the hit was hard (once per stroke);
      - the edge resting on it while the blade slides along its length: sawing, which deepens the wound as it goes;
      - the flat: a slap (no cut). */
   function contactCuts(dummy, dt) {
+    if (DEF && !DEF.edge) return;                                             // (nothing on it cuts)
     const now = performance.now();
     const along = new V3(0, 1, 0).applyQuaternion(S.quat), flat = new V3(0, 0, 1).applyQuaternion(S.quat), edge = new V3(1, 0, 0).applyQuaternion(S.quat);
     const iq = S.quat.clone().invert(), per = new Map();
@@ -282,7 +301,7 @@ function makeSword(scene, renderer, phys, opts) {
       const va = S.v[0].clone().lerp(S.v[1], u), vb = S.vPrev[0].clone().lerp(S.vPrev[1], u);
       h.vel = (va.lengthSq() > vb.lengthSq() ? va : vb).sub(new V3(h.other.velocity.x, h.other.velocity.y, h.other.velocity.z));
       const sp = h.vel.length(), ax = h.vel.dot(along);
-      if (S.state === 'held' && !S.lodge && local.y > L.TIP - .14 && ax > 1.3 && Math.sqrt(Math.max(0, sp * sp - ax * ax)) < ax * .9) {
+      if (S.state === 'held' && !S.lodge && !L.haft && local.y > L.TIP - .14 && ax > 1.3 && Math.sqrt(Math.max(0, sp * sp - ax * ax)) < ax * .9) {
         const piece = dummy.stab(part, h.at, along, ax);
         if (piece) { lodge(piece, h.at, dummy); return; }
       }
@@ -341,5 +360,5 @@ function makeSword(scene, renderer, phys, opts) {
     else if (S.state === 'held') { S.hands = []; S.state = 'returning'; S.ret = 0; S.retFrom = { p: S.pos.clone(), q: S.quat.clone() }; removeBody(); }
     else if (S.state === 'free') { S.state = 'returning'; S.ret = 0; S.retFrom = { p: S.pos.clone(), q: S.quat.clone() }; removeBody(); }
   }
-  return { obj, scab, body, S, L, tryGrab, release, unlodge, drive, update, handPoses, desktopToggle, mountPose, gripWorld, gripDist, HAND2SWORD, SWORD2HAND };
+  return { equip, get def() { return DEF; }, recall() { if (S.lodge) unlodge(false); if (S.state === 'free' || S.state === 'stuck') { S.hands = []; S.state = 'mounted'; removeBody(); } }, obj, scab, body, S, L, tryGrab, release, unlodge, drive, update, handPoses, desktopToggle, mountPose, gripWorld, gripDist, HAND2SWORD, SWORD2HAND };
 }
