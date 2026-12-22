@@ -31,7 +31,7 @@ function makeCourt(o) {   // o: { scene, camera, avatar, renderer, snd, eye(), v
   const spell = (g, s, y, px, fill) => { let p = px; do { g.font = `700 ${p}px ${SERIF}`; p -= 4; } while (g.measureText(s).width > 960 && p > 20); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = px * .16; g.strokeStyle = 'rgba(28,12,2,.95)'; g.strokeText(s, 512, y); g.fillStyle = fill; g.fillText(s, 512, y); };
   let wt = 99, wlen = 0; function say(big, small, crownToo, len) { const g = card.getContext('2d'); g.clearRect(0, 0, 1024, 420); if (crownToo) sign(g, 437, 6, 150); spell(g, big, crownToo ? 220 : 170, 160, gold(g, crownToo ? 140 : 90, crownToo ? 300 : 250)); spell(g, small, crownToo ? 352 : 310, 62, '#fbeccb'); ct.needsUpdate = true; wt = 0; wlen = len || 4.4; }
   let st = 99; const at = new V3();
-  function enter() { if (!OWNER.on) return; st = 0; at.copy(o.avatar.P.head.position); say(OWNER.NAME.toUpperCase(), 'has entered', true); o.snd.arrive(); }
+  function enter(where) { if (!where && !OWNER.on) return; st = 0; at.copy(where || o.avatar.P.head.position); say(OWNER.NAME.toUpperCase(), 'has entered', true); o.snd.arrive(); }
 
   /* ---------- gifts ---------- */
   const things = p => { const L = []; if (p.o) L.push(`${p.o} silver`); if (p.k) L.push(`${p.k} red`); const d = p.i && (ARMS.by[p.i] || ARSENAL.by[p.i] || WEAR.by[p.i]); if (d) L.push(d.name); return L; };

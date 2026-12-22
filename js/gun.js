@@ -249,18 +249,21 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
   /* ---------- bullets in flight ---------- */
   const SHOTS = 28, SPEED = 130, shots = [], slugI = new THREE.InstancedMesh(slugG, M.copper, SHOTS), streakI = new THREE.InstancedMesh(new THREE.CylinderGeometry(.0042, .0006, 1, 8, 1, true).rotateX(-Math.PI / 2).translate(0, 0, .5), new THREE.MeshBasicMaterial({ color: lin(0xffc46a), transparent: true, opacity: .75, blending: THREE.AdditiveBlending, depthWrite: false }), SHOTS), ray = new THREE.Raycaster();
   for (const o of [slugI, streakI]) { o.frustumCulled = false; for (let i = 0; i < SHOTS; i++) o.setMatrixAt(i, NIL); scene.add(o); }
-  function launch(p, d, dmg, v) { if (shots.length >= SHOTS) shots.shift(); shots.push({ p: p.clone(), d: d.clone(), v: v || SPEED, dmg: (dmg || 1) * POW.dmg, far: 0, hits: 0, gone: 0, skip: null }); }
+  let foes = null;   // (who else a bullet can meet: party.js)
+  function ghost(p, d) { if (shots.length >= SHOTS) shots.shift(); shots.push({ p: p.clone(), d: d.clone(), v: SPEED, dmg: 0, far: 0, hits: 9, gone: 0, skip: null, ghost: true }); puff(p, d, 1); }   // somebody else's: it flies, and marks the walls
+  function launch(p, d, dmg, v) { out({ kind: 'launch', pos: p, dir: d }); if (shots.length >= SHOTS) shots.shift(); shots.push({ p: p.clone(), d: d.clone(), v: v || SPEED, dmg: (dmg || 1) * POW.dmg, far: 0, hits: 0, gone: 0, skip: null }); }
   // the first thing along a stretch of the flight: the yard, a loose thing, or the dummy
   function first(s, L) {
     let best = null; const w = world.sphereCast(s.p, s.d.clone().multiplyScalar(L), .004); if (w) best = { t: Math.max(0, w.t) * L, pos: w.pos, n: w.n, mat: w.mat, what: 'world' }; ray.set(s.p, s.d); ray.near = 0; const near = (o, r) => { v0.copy(o.position).sub(s.p); const a = clamp(v0.dot(s.d), 0, L); return v0.addScaledVector(s.d, -a).length() < r; };
     const hit = (o, r, what, ref) => { if (!near(o, r) || s.skip === ref) return; ray.far = best ? best.t : L; const h = ray.intersectObject(o, true).find(h => h.object.visible); if (h && (!best || h.distance < best.t)) best = { t: h.distance, pos: h.point.clone(), n: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : s.d.clone().negate(), what, ref }; };
-    for (const p of dummy.pieces) hit(p.obj, .5, 'dummy', p); for (const p of props.list) if (!p.parked && p.obj !== gun) hit(p.obj, .4, 'prop', p); return best;
+    if (s.ghost) return best; if (foes) { const f = foes(s.p, s.d, best ? best.t : L); if (f && s.skip !== f.key) best = f; } for (const p of dummy.pieces) hit(p.obj, .5, 'dummy', p); for (const p of props.list) if (!p.parked && p.obj !== gun) hit(p.obj, .4, 'prop', p); return best;
   }
   function fly(dt) {
     for (const s of shots) { if (s.gone) { s.gone += dt; continue; } let L = s.v * dt;
       for (let k = 0; k < 4 && L > 0 && !s.gone; k++) { const h = first(s, L); if (!h) { s.p.addScaledVector(s.d, L); s.far += L; break; }
         s.far += h.t; L -= h.t; s.p.copy(h.pos).addScaledVector(s.d, .004);
-        if (h.what === 'dummy') { const r = dummy.shoot(h.ref, h.pos, s.d, s.dmg); out({ kind: 'flesh', pos: h.pos, part: h.ref.name }); s.hits++; if (r && r.exit && s.hits < 3) { s.p.copy(r.exit).addScaledVector(s.d, .006); s.v *= .62; s.skip = h.ref; s.d.x += rnd(-.03, .03); s.d.y += rnd(-.03, .03); s.d.normalize(); } else s.gone = 1e-4; }
+        if (h.what === 'foe') { out({ kind: 'foe', ref: h.ref, pos: h.pos, dir: s.d.clone(), dmg: s.dmg }); s.hits++; if (s.hits < 3) { s.v *= .62; s.dmg *= .6; s.skip = h.key; } else s.gone = 1e-4; }
+        else if (h.what === 'dummy') { const r = dummy.shoot(h.ref, h.pos, s.d, s.dmg); out({ kind: 'flesh', pos: h.pos, part: h.ref.name }); s.hits++; if (r && r.exit && s.hits < 3) { s.p.copy(r.exit).addScaledVector(s.d, .006); s.v *= .62; s.skip = h.ref; s.d.x += rnd(-.03, .03); s.d.y += rnd(-.03, .03); s.d.normalize(); } else s.gone = 1e-4; }
         else if (h.what === 'prop') { const b = h.ref.body, J = s.d.clone().multiplyScalar(2.4 * s.v / SPEED * Math.min(4, Math.sqrt(s.dmg))); b.wakeUp(); b.applyImpulse(new C.Vec3(J.x, J.y, J.z), new C.Vec3(h.pos.x, h.pos.y, h.pos.z)); out({ kind: 'hit', pos: h.pos, n: h.n, mat: h.ref.mat, loose: true, dir: s.d.clone() }); s.gone = 1e-4; }
         else { out({ kind: 'hit', pos: h.pos, n: h.n, mat: h.mat, dir: s.d.clone() }); const c = s.d.dot(h.n); if ((h.mat === 'stone' || h.mat === 'concrete' || h.mat === 'metal') && c > -.34 && !s.bounced) { s.bounced = true; s.d.addScaledVector(h.n, -2 * c).normalize(); s.p.copy(h.pos).addScaledVector(h.n, .01); s.v *= .5; } else s.gone = 1e-4; }
       }
@@ -301,5 +304,11 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
   }
   function reset() { for (const m of mags) if (m !== S.mag && !props.held.some(h => h && h.item === m.item)) { m.where = 'spare'; m.obj.visible = false; park(m.item, -61 - mags.indexOf(m)); } loose.forEach((L, i) => { L.still = true; L.body.position.set(0, -70, 0); L.body.sleep(); for (const o of [caseI, ...liveI]) { o.setMatrixAt(i, NIL); o.instanceMatrix.needsUpdate = true; } }); if (S.where === 'loose') { S.where = 'holster'; park(item, -58); } }
   mags.slice(1).forEach(m => park(m.item, -61 - mags.indexOf(m)));
-  return { setKind, get kind() { return kind; }, get long() { return long(); }, set worn(v) { worn = v; }, get worn() { return worn; }, S, HOLD, obj: gun, slide, mags, shots, loose, item, GRIP, UP, MC, BORE, HOLSTER, POUCH, TRAVEL, OUT, tryGrab, letGo, holds, dropMag, slideStop, freshMag, holdMag, seat, update, handPoses, reset, toWorld, toGun, hipPos, launch, show, CAP };
+  // a copy of the pistol to put in somebody else's hand
+  const copies = {}; function likeness(gold) {
+    const key = gold ? 1 : 0; if (!copies[key]) { const g = new THREE.Group(), map = new Map(), G = { [M.slide.uuid]: [0xe9b04a, 1, .22], [M.poly.uuid]: [0x141416], [M.tread.uuid]: [0xe6d9b8], [M.steel.uuid]: [0xf4d58a] }; gun.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(gun.matrixWorld).invert();
+      const walk = (o, m4) => { for (const c of o.children) { if (c === flash || c === chambered || Object.values(others).includes(c)) continue; c.updateMatrix(); const m = m4.clone().multiply(c.matrix); if (c.isMesh && !c.userData.src) { let k = map.get(c.material); if (!k) { k = c.material.clone(); const p = PLAIN.find(p => p[0] === c.material); if (p) { k.color.copy(p[1]); k.metalness = p[2]; k.roughness = p[3]; } const w = gold && G[c.material.uuid]; if (w) { k.color.copy(lin(w[0])); if (w[1] !== undefined) { k.metalness = w[1]; k.roughness = w[2]; } } map.set(c.material, k); } const q = new THREE.Mesh(c.geometry, k); q.applyMatrix4(m); q.castShadow = true; g.add(q); } walk(c, m); } }; walk(gun, new THREE.Matrix4()); MONKEY.bake(g); copies[key] = g; }
+    return copies[key].clone();
+  }
+  return { ghost, likeness, set foes(f) { foes = f; }, setKind, get kind() { return kind; }, get long() { return long(); }, set worn(v) { worn = v; }, get worn() { return worn; }, S, HOLD, obj: gun, slide, mags, shots, loose, item, GRIP, UP, MC, BORE, HOLSTER, POUCH, TRAVEL, OUT, tryGrab, letGo, holds, dropMag, slideStop, freshMag, holdMag, seat, update, handPoses, reset, toWorld, toGun, hipPos, launch, show, CAP };
 }

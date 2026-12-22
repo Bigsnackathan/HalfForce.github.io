@@ -31,7 +31,7 @@ function makeGait(world) {
      Returns { torsoPos, torsoQuat, hands: [{ pos, quat }|null] } */
   function update(dt, feet, yaw, busy) {
     S.t += dt; const K = POW.size;
-    if (!S.lastPos) S.lastPos = feet.clone();
+    if (!S.lastPos) S.lastPos = feet.clone(); else if (S.lastPos.distanceTo(feet) > 1.2) { S.lastPos.copy(feet); S.vel.set(0, 0, 0); for (const h of H) { h.ready = false; h.swing = 0; } }   // (put down somewhere else)
     const v = feet.clone().sub(S.lastPos).divideScalar(Math.max(dt, 1e-4)); v.y = 0; S.lastPos.copy(feet);
     S.vel.lerp(v, Math.min(1, dt * 10));
     S.speed = S.vel.length();

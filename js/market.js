@@ -112,7 +112,7 @@ function buildMarket(scene, world, renderer, map, bank) {
 
   /* ---------- the two shopkeepers ---------- */
   const keepers = [[-CX - .56, 1, { hat: 'horned', neck: 'chain' }, 3, 5], [CX + .5, -1, { neck: 'ruff', face: 'monocle' }, 8, 6]].map(([x, s, on, fur, cloth], n) => {
-    const mk = MONKEY.make(G, renderer), at = new V3(x, n ? .45 : .34, TZ + (n ? .02 : 0)), av = { P: mk.P, HEAD_LAYER: 0, torsoPos: new V3(), torsoQuat: new THREE.Quaternion() }, w = WEAR.wardrobe(G, av); w.dress(on); w.dye(fur, cloth); return { mk, at, yaw: s > 0 ? -Math.PI / 2 : Math.PI / 2, av, w, look: 0, nod: 0, t: n * 3 };
+    const mk = MONKEY.make(G, renderer), at = new V3(x, n ? .45 : .34, TZ + (n ? .02 : 0)), av = { P: mk.P, K: 1, HEAD_LAYER: 0, torsoPos: new V3(), torsoQuat: new THREE.Quaternion() }, w = WEAR.wardrobe(G, av); w.dress(on); w.dye(fur, cloth); return { mk, at, yaw: s > 0 ? -Math.PI / 2 : Math.PI / 2, av, w, look: 0, nod: 0, t: n * 3 };
   });
   const E = new THREE.Euler(), Q1 = new THREE.Quaternion(), v1 = new V3();
   function keep(k, dt, eye) {

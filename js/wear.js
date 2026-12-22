@@ -42,6 +42,16 @@ const WEAR = (() => {
   const CLOTHS = [['Linen', null], ['Madder', '#b0332a'], ['Woad', '#3a5f98'], ['Forest', '#477a44'], ['Saffron', '#d39b2a'], ['Pitch', '#3a3836'], ['Tyrian', '#74429a'], ['Bone', '#fffaf0']];
 
   /* What the player is wearing: puts pieces on the avatar and dyes its fur and quilting. */
+  const linC = h => { const c = new THREE.Color(h); return c.convertSRGBToLinear(); };
+  // dye the fur and the cloth of a monkey's parts. Gives back what it needs to dye them again
+  function tint(P, fur, cloth, bits) {
+    if (!bits) { bits = []; if (!fur && !cloth) return null; } for (const k in P) P[k].traverse(m => { if (!m.isMesh || !m.geometry.attributes.color || m.userData.dyed) return; m.geometry = m.geometry.clone(); m.geometry.userData = {}; m.userData.dyed = true; const c = m.geometry.attributes.color; bits.push([c, c.array.slice()]); });
+    const f = FURS[fur] && FURS[fur][1] && linC(FURS[fur][1]), k = CLOTHS[cloth] && CLOTHS[cloth][1] && linC(CLOTHS[cloth][1]);
+    for (const [c, a] of bits) { const o = c.array; for (let i = 0; i < a.length; i += 3) { const r = a[i], g = a[i + 1], b = a[i + 2]; o[i] = r; o[i + 1] = g; o[i + 2] = b;
+      if (f && g > r * 1.35 && g > b * 1.6) { const s = g / .4 * 1.15, t = 1 - Math.min(1, (g / Math.max(.001, r) - 1.35) * 2); o[i] = f.r * s * (1 - t) + r * t; o[i + 1] = f.g * s * (1 - t) + g * t; o[i + 2] = f.b * s * (1 - t) + b * t; }
+      else if (k && r > .16 && r > g * 1.06 && r < g * 1.5 && g < b * 2.2 && b < g * .86) { const s = (r + g + b) / 1.5; o[i] = k.r * s; o[i + 1] = k.g * s; o[i + 2] = k.b * s; } } c.needsUpdate = true; }
+    return bits;
+  }
   function wardrobe(scene, avatar) {
     const worn = {}, P = avatar.P, HL = avatar.HEAD_LAYER; let look = {}, tilt = 0, swing = 0, last = null;
     const root = new THREE.Group(); scene.add(root);
@@ -53,23 +63,15 @@ const WEAR = (() => {
     function dress(on, preview) { for (const s of SLOTS) set(s, preview && s in preview ? preview[s] : on[s]); }
     const q = new THREE.Quaternion(), v = new V3(), e = new THREE.Euler();
     function update(dt) {
-      const K = POW.size; for (const s in worn) worn[s].g.scale.setScalar(K);
+      const K = avatar.K === undefined ? POW.size : avatar.K; for (const s in worn) worn[s].g.scale.setScalar(K);
       for (const s in worn) { const w = worn[s], p = w.head ? P.head : null; if (p) { w.g.position.copy(p.position); w.g.quaternion.copy(p.quaternion); continue; }
         w.g.position.copy(avatar.torsoPos); w.g.quaternion.copy(avatar.torsoQuat);
         if (w.d.sway) { const o = w.d.pivot; v.set(o[0], o[1], o[2]).multiplyScalar(K).applyQuaternion(avatar.torsoQuat); w.g.position.add(v); const sp = last && dt > 0 ? v.copy(avatar.torsoPos).sub(last).divideScalar(dt) : v.set(0, 0, 0); if (sp.length() > 12) sp.set(0, 0, 0); sp.applyQuaternion(q.copy(avatar.torsoQuat).invert()); const want = Math.max(-.05, Math.min(1.15, -sp.z * .22 + Math.abs(sp.y) * .08)); swing += ((want - tilt) * 60 - swing * 9) * Math.min(dt, .03); tilt += swing * Math.min(dt, .03); w.g.quaternion.multiply(q.setFromEuler(e.set(-tilt, 0, 0))); }
       }
       last = (last || new V3()).copy(avatar.torsoPos);
     }
-    const lin = h => { const c = new THREE.Color(h); return c.convertSRGBToLinear(); };
-    const bits = [];   // [geometry colour attribute, its first colours]
-    function gather() { for (const k in P) P[k].traverse(m => { if (!m.isMesh || !m.geometry.attributes.color || m.userData.dyed) return; m.geometry = m.geometry.clone(); m.geometry.userData = {}; m.userData.dyed = true; const c = m.geometry.attributes.color; bits.push([c, c.array.slice()]); }); }
-    function dye(fur, cloth) {
-      if (look.fur === fur && look.cloth === cloth) return; look = { fur, cloth }; gather(); const f = FURS[fur] && FURS[fur][1] && lin(FURS[fur][1]), k = CLOTHS[cloth] && CLOTHS[cloth][1] && lin(CLOTHS[cloth][1]);
-      for (const [c, a] of bits) { const o = c.array; for (let i = 0; i < a.length; i += 3) { const r = a[i], g = a[i + 1], b = a[i + 2]; o[i] = r; o[i + 1] = g; o[i + 2] = b;
-        if (f && g > r * 1.35 && g > b * 1.6) { const s = g / .4 * 1.15, t = 1 - Math.min(1, (g / Math.max(.001, r) - 1.35) * 2); o[i] = f.r * s * (1 - t) + r * t; o[i + 1] = f.g * s * (1 - t) + g * t; o[i + 2] = f.b * s * (1 - t) + b * t; }
-        else if (k && r > .16 && r > g * 1.06 && r < g * 1.5 && g < b * 2.2 && b < g * .86) { const s = (r + g + b) / 1.5; o[i] = k.r * s; o[i + 1] = k.g * s; o[i + 2] = k.b * s; } } c.needsUpdate = true; }
-    }
+    let bits = null; function dye(fur, cloth) { if (look.fur === fur && look.cloth === cloth) return; look = { fur, cloth }; bits = tint(P, fur, cloth, bits); }
     return { dress, dye, update, worn, root };
   }
-  return { LIST, by, model, wardrobe, SLOTS, SLOTN, FURS, CLOTHS, mats };
+  return { LIST, by, model, wardrobe, tint, SLOTS, SLOTN, FURS, CLOTHS, mats };
 })();

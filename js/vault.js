@@ -3,7 +3,7 @@
    A game that runs in your browser can't be made proof against you: this makes tampering hard, notices it, and puts
    things back. What it does guarantee is in owner.js: nobody without the owner's key can sign an owner's item or gift. */
 const VAULT = (() => {
-  const C = window.crypto && window.crypto.subtle, bind = n => C && C[n] ? C[n].bind(C) : null, sub = C ? Object.freeze({ importKey: bind('importKey'), deriveKey: bind('deriveKey'), generateKey: bind('generateKey'), sign: bind('sign'), verify: bind('verify'), encrypt: bind('encrypt'), decrypt: bind('decrypt'), digest: bind('digest') }) : null;
+  const C = window.crypto && window.crypto.subtle, bind = n => C && C[n] ? C[n].bind(C) : null, sub = C ? Object.freeze({ importKey: bind('importKey'), deriveKey: bind('deriveKey'), deriveBits: bind('deriveBits'), generateKey: bind('generateKey'), sign: bind('sign'), verify: bind('verify'), encrypt: bind('encrypt'), decrypt: bind('decrypt'), digest: bind('digest') }) : null;
   const fill = window.crypto && crypto.getRandomValues.bind(crypto), IDB = window.indexedDB, now = performance.now.bind(performance), date = Date.now.bind(Date);
   const bytes = n => fill(new Uint8Array(n));
   // a fair number in 0..1 that no script can fix the way it can fix Math.random

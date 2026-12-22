@@ -56,6 +56,15 @@ function makeDummy(scene, renderer, phys, opts) {
     p.obj.traverse(o => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); });   // (a whole part's geometry is shared by every monkey)
     const k = pieces.indexOf(p); if (k >= 0) pieces.splice(k, 1);
   }
+  // off the stage altogether (when real people are here)
+  function vanish() { spineOut = false; later.length = 0; for (const j of joints.slice()) unjoint(j); for (const p of pieces.slice()) removePiece(p); scene.remove(mk.root); mode = 'gone'; blood = 0; limp = null; }
+  /* Somebody's body, going down where he stood: w: { P (his parts), tp, tq (torso), K, look: { fur, cloth }, vel }. */
+  function corpse(w, dir, push) {
+    reset(); for (const k in mk.P) { const a = w.P[k], b = mk.P[k]; if (!a) continue; b.position.copy(a.position); b.quaternion.copy(a.quaternion); }
+    if (w.K !== 1) for (const k in mk.P) mk.P[k].position.sub(w.tp).divideScalar(w.K).add(w.tp);   // (a giant falls as an ordinary monkey)
+    WEAR.tint(mk.P, w.look.fur, w.look.cloth); mk.root.updateMatrixWorld(true); for (const p of pieces) { syncBody(p, 0); p.body.velocity.set(w.vel.x, w.vel.y, w.vel.z); }
+    toRagdoll(dir); for (const p of pieces) { p.body.velocity.x += dir.x * push; p.body.velocity.z += dir.z * push; p.body.velocity.y += Math.max(0, dir.y) * push + .3 * push; }
+  }
   function reset() { spineOut = false; later.length = 0;
     for (const j of joints.slice()) unjoint(j);
     for (const p of pieces.slice()) removePiece(p);
@@ -118,7 +127,7 @@ function makeDummy(scene, renderer, phys, opts) {
 
   /* ---------- falling: the ragdoll ---------- */
   function toRagdoll(push) {
-    if (mode === 'rag') return;
+    if (mode === 'rag' || mode === 'gone') return;
     mode = 'rag';
     for (const p of pieces) {
       const v = p.body.velocity.clone();
@@ -473,7 +482,7 @@ function makeDummy(scene, renderer, phys, opts) {
   }
   function postStep(dt) {
     if (later.length) { const s = later.shift(), p = s.obj.userData.piece; if (p && pieces.includes(p)) { s.obj.updateMatrixWorld(true); spill(s.obj, s.pl.applyMatrix4(s.obj.matrixWorld), s.dir); } }
-    if (mode === 'stand') return;
+    if (mode === 'stand' || mode === 'gone') return;
     if (dt > 0) for (const p of pieces) if (p.soft) wobble(p, Math.min(dt, .033));
     const now = performance.now();
     // a sleeping part holds what's joined to it like a nail: if one end of a joint is moving, the other wakes too
@@ -514,5 +523,5 @@ function makeDummy(scene, renderer, phys, opts) {
     if (best) best.body.applyImpulse(new C.Vec3(impulse.x, impulse.y, impulse.z), new C.Vec3(point.x, point.y, point.z));
   }
   build();
-  return { preStep, postStep, cut, wound, stab, shoot, pieceOf, ghostSword, setView, get view() { return view; }, get blood() { return blood; }, cutTargets, partOfBody, reset, shove, press, tug, tear, joinBetween, spillHalves, topple, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
+  return { preStep, postStep, cut, wound, stab, shoot, pieceOf, ghostSword, setView, get view() { return view; }, get blood() { return blood; }, cutTargets, partOfBody, vanish, corpse, reset, shove, press, tug, tear, joinBetween, spillHalves, topple, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
 }

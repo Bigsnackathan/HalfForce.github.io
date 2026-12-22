@@ -12,7 +12,7 @@ function makeRealm(o) {   // o: { scene, camera, rig, renderer, market, bank, du
   function note(ev) { if (!life) return; if (ev.cut) { if (/^(head|torso)/.test(ev.cut)) life.dead = true; else life.hurt += .5; } else if (ev.shot) { if (ev.head) life.dead = true; else life.hurt += .25; } else if (ev.stab) life.hurt += /^(head|torso)/.test(ev.stab) ? .5 : .15; else if (ev.wound && ev.kind === 'slash') life.hurt += Math.min(.3, ev.gain * 1.6); }
   function torn(ev) { if (life && ev.kind === 'tear') { if (/^(head|neck|body|waist)/.test(ev.join || '')) life.dead = true; else life.hurt += .5; } }
   function judge(dt) {
-    if (!life || life.mk !== o.dummy.mk) life = fresh(); if (!o.started() || level !== 'yard') return; const L = life; if (L.paid) { L.t += dt; const f = S().set.fresh; if (f && L.t > f) o.reset(); return; }
+    if (!life || life.mk !== o.dummy.mk) life = fresh(); if (!o.started() || level !== 'yard' || o.party().live) return; const L = life; if (L.paid) { L.t += dt; const f = S().set.fresh; if (f && L.t > f) o.reset(); return; }
     if (o.dummy.blood >= 1) L.dead = true; if (o.dummy.mode !== 'stand') { L.down += dt; if (L.hurt >= .4 && L.down > 1.1) L.dead = true; }
     const kind = L.dead ? 'k' : L.down > 1.3 ? 'o' : null; if (!kind) return; if (!B.earn(kind)) return; L.paid = 1; L.t = 0; const t = o.dummy.pieces.find(p => p.name === 'head') || o.dummy.pieces[0]; pop(kind, B.EACH, t ? t.obj.position : o.dummy.HOME); o.snd.coin(kind); o.buzz(.7, 90);
   }
@@ -61,11 +61,15 @@ function makeRealm(o) {   // o: { scene, camera, rig, renderer, market, bank, du
   function travel(to, now) { if (trip || to === level) return; if (now) { arrive(to); return; } trip = { to, t: 0, there: false }; o.snd.door(); }
   function show() { const y = level === 'yard'; for (const q of o.yard) q.visible = y; M.G.visible = !y; for (const p of o.dummy.pieces) p.obj.visible = y; o.dummy.mk.root.visible = y; const c = y ? new V3() : M.O; o.sun.target.position.copy(c); o.sun.position.copy(c).addScaledVector(o.sunDir, 45); o.sun.target.updateMatrixWorld(); }
   function arrive(to) {
-    if (o.dummy.mode !== 'stand' && level === 'yard') o.reset(); o.props.release(0); o.props.release(1); o.sword.recall(); if (o.gun.S.where === 'loose') o.gun.reset(); endPrize(); hot = null; level = to; show(); const at = to === 'yard' ? o.gate.clone().setZ(o.gate.z - 1.1) : M.SPAWN, yaw = 0, h = document.getElementById('hud'); if (h) h.textContent = to === 'yard' ? 'THE YARD' : 'THE MARKET';
+    if (o.dummy.mode !== 'stand' && level === 'yard' && !o.party().live) o.reset(); o.props.release(0); o.props.release(1); o.sword.recall(); if (o.gun.S.where === 'loose') o.gun.reset(); endPrize(); hot = null; level = to; show(); const at = to === 'yard' ? o.gate.clone().setZ(o.gate.z - 1.1) : M.SPAWN, yaw = 0, h = document.getElementById('hud'); if (h) h.textContent = to === 'yard' ? 'THE YARD' : 'THE MARKET';
+    put(at, yaw); o.menu.redraw();
+  }
+  // set the player down somewhere, with what he's holding
+  function put(at, yaw) {
     const from = o.sword.body.position, d = new V3();
     if (o.vr()) { const e = o.camera.getWorldPosition(new V3()), f = new THREE.Euler().setFromQuaternion(o.camera.getWorldQuaternion(new THREE.Quaternion()), 'YXZ').y, a = yaw - f; o.rig.position.sub(e).applyAxisAngle(new V3(0, 1, 0), a).add(e); o.rig.rotation.y += a; d.set(at.x - e.x, 0, at.z - e.z); o.rig.position.add(d); o.rig.position.y += Math.max(0, .75 - (e.y)); o.rig.updateMatrixWorld(true); o.ape.reset(o.rig); }
     else { d.set(at.x - o.P.pos.x, 0, at.z - o.P.pos.z); o.P.pos.set(at.x, 0, at.z); o.P.vy = 0; o.P.yaw = yaw; o.P.pitch = 0; }
-    if (o.sword.S.state === 'held') { from.x += d.x; from.z += d.z; for (const b of o.sword.S.blade) b.add(d); } o.menu.redraw();
+    if (o.sword.S.state === 'held') { from.x += d.x; from.z += d.z; for (const b of o.sword.S.blade) b.add(d); }
   }
 
   /* each frame. hands (VR): [{ pos, press }] or null for the screen's own way of looking */
@@ -86,5 +90,5 @@ function makeRealm(o) {   // o: { scene, camera, rig, renderer, market, bank, du
   }
   const q3 = c => { c.getWorldQuaternion(q); return new V3(0, 0, -1).applyQuaternion(q); };
   dress(); arm();
-  return { update, note, torn, use, travel, arm, dress, show, spots, get level() { return level; }, get hot() { return hot; }, get life() { return life; }, get prize() { return prize; }, get trip() { return trip; }, pop, tag, plq };
+  return { update, put, note, torn, use, travel, arm, dress, show, spots, get level() { return level; }, get hot() { return hot; }, get life() { return life; }, get prize() { return prize; }, get trip() { return trip; }, pop, tag, plq };
 }

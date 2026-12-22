@@ -49,6 +49,17 @@ and a menu of powers: size, damage, speed, jump, flight, ammo, riches, and thing
 He can also make **gift links**: signed, so nobody else can make one, and each opens once on a device.
 Coins and powers live in the browser, so this guards the name and the gifts, not somebody editing their own copy of the game.
 
+## Playing together
+Up to six in a room. The menu's **Play** page has quick play, the list of open public rooms, private rooms with a code (or a
+link), rooms only your friends can see, and your friends. First to ten wins the round. Fight with anything: blades clash,
+bullets, fists and thrown furniture hurt, and you can pick each other up and throw each other (grip in VR, G on desktop).
+- `js/net.js` finds rooms through public MQTT relays and connects players straight to each other (WebRTC, everyone to
+  everyone): there is no host and no server of ours. Room set-up messages are encrypted with a key made from the code.
+- `js/party.js` is the other players: thirty updates a second each way, drawn a moment behind so they stay smooth; hits, deaths,
+  scores, shared loose objects. Every message is checked before it's believed; the owner proves himself by signature.
+- `check.html` tests whether a network can play. About one pair of networks in ten won't connect directly; that would need
+  a paid relay (TURN) added to `ICE` in `js/net.js`.
+
 ## Fair play (`js/vault.js`)
 The game runs in the player's own browser, so it can be made hard to cheat, not impossible. What is in place:
 - the published page runs one closed file (`game.<hash>.js`), checked against a hash, under a strict content policy;

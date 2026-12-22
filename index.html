@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884 wss://test.mosquitto.org:8081; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#16120e">
@@ -26,6 +26,8 @@
   #menu { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(96vw, 121vh, 1024px); cursor: pointer; border-radius: 6px; box-shadow: 0 20px 80px rgba(0,0,0,.7); z-index: 5; }
   #purse { position: fixed; right: 14px; top: 12px; display: flex; align-items: center; gap: 8px; font: 700 26px Georgia, serif; pointer-events: none; text-shadow: 0 2px 4px #000; } #purse canvas { width: 38px; height: 38px; } #purse b { margin-right: 10px; }
   #burger { position: fixed; left: 12px; top: 12px; padding: 6px 13px; font-size: 22px; z-index: 6; }
+  #hit { position: fixed; left: 50%; top: 50%; width: 26px; height: 26px; transform: translate(-50%, -50%) rotate(45deg); pointer-events: none; background: linear-gradient(#fff, #fff) 50% 0/2px 8px no-repeat, linear-gradient(#fff, #fff) 50% 100%/2px 8px no-repeat, linear-gradient(#fff, #fff) 0 50%/8px 2px no-repeat, linear-gradient(#fff, #fff) 100% 50%/8px 2px no-repeat; }
+  #hp { position: fixed; left: 50%; bottom: 18px; width: min(320px, 50vw); height: 14px; transform: translateX(-50%); background: rgba(20,8,4,.8); border: 2px solid #6b4a22; border-radius: 4px; pointer-events: none; } #hp i { display: block; height: 100%; width: 100%; background: linear-gradient(#d9584a, #8e1f18); border-radius: 2px; }
   #scope { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at center, transparent 0 41vmin, #000 41.6vmin); } #scope:before, #scope:after { content: ''; position: absolute; background: #1a0826; } #scope:before { left: calc(50% - 41vmin); width: 82vmin; top: calc(50% - .5px); height: 1px; } #scope:after { top: calc(50% - 41vmin); height: 82vmin; left: calc(50% - .5px); width: 1px; } #scope i { position: absolute; left: calc(50% - 4px); top: calc(50% - 4px); width: 6px; height: 6px; border: 1px solid #b06cff; border-radius: 50%; }
   #ver { position: fixed; right: 12px; bottom: 10px; font: 11px ui-monospace, monospace; opacity: .5; }
 </style>
@@ -35,11 +37,11 @@
   <h1>HALF <span>FORCE</span></h1>
   <p>The Yard — a walled fighting yard. Walk it, climb to the gallery, get the measure of the pit.</p>
   <div class="btns"><button id="play" disabled>LOADING…</button><button id="vr" class="gone">ENTER VR</button></div>
-  <div id="keys">WASD move · mouse look · shift run · space jump · V third person<br>F draw / sheathe the sword · click swing (empty hands: punch) · M menu · E shove, or use a gate or a counter · G pick up / throw · hold T to pull off what you look at (head, arm, chest: down the middle, belly: at the waist) · R reset the dummy (or ring the bell) · N anatomy view<br>Q draw / holster the pistol · click fire · right click aim · R reload · C rack the slide<br>VR: push off the ground and walls with your hands · right stick snap turn<br>squeeze grip on anything loose to pick it up, swing and let go to throw it · grab two parts of the dummy and pull: head, arms, its two sides, or top from bottom<br>reach over your right shoulder and squeeze grip to draw · second hand on the grip · let go at the shoulder to sheathe · pistol on your right hip, magazines on your left: trigger fires · A drops the magazine · push a new one up into the grip · grab the slide and rack it · B lets the slide go<br>menu button, or tap the watch on your left wrist: arms, clothes, colours, settings, the market · X resets the dummy · Y anatomy view<br>Phone: left thumb moves · right thumb looks · tap to jump</div>
+  <div id="keys">WASD move · mouse look · shift run · space jump · V third person<br>F draw / sheathe the sword · click swing (empty hands: punch) · M menu (play with others, arms, clothes) · E shove, or use a gate or a counter · G pick up / throw things, and people · hold T to pull off what you look at (head, arm, chest: down the middle, belly: at the waist) · R reset the dummy (or ring the bell) · N anatomy view<br>Q draw / holster the pistol · click fire · right click aim · R reload · C rack the slide<br>VR: push off the ground and walls with your hands · right stick snap turn<br>squeeze grip on anything loose to pick it up, swing and let go to throw it · grab two parts of the dummy and pull: head, arms, its two sides, or top from bottom<br>reach over your right shoulder and squeeze grip to draw · second hand on the grip · let go at the shoulder to sheathe · pistol on your right hip, magazines on your left: trigger fires · A drops the magazine · push a new one up into the grip · grab the slide and rack it · B lets the slide go<br>menu button, or tap the watch on your left wrist: arms, clothes, colours, settings, the market · X resets the dummy · Y anatomy view<br>Phone: left thumb moves · right thumb looks · tap to jump</div>
 </div>
-<div id="scope" class="gone"><i></i></div><div id="purse" class="gone"></div><button id="burger" class="gone" aria-label="Menu">☰</button>
+<div id="hit" class="gone"></div><div id="hp" class="gone"><i></i></div><div id="scope" class="gone"><i></i></div><div id="purse" class="gone"></div><button id="burger" class="gone" aria-label="Menu">☰</button>
 <div id="hud" class="gone">THE YARD</div>
 <div id="ver"></div>
-<script src="game.5942a4a3efa6.js" integrity="sha384-pfu4yrDnpXVAYoBNSCTrEwLnRT5pJ5FzQSg/jx1+4Tvk0Ew7ZvP1WqpdHEfbJBPv" crossorigin="anonymous"></script>
+<script src="game.3ad5b3644f2a.js" integrity="sha384-cQLtQ+UAM1EGYIINW7GXrDf8ioU60Mu//1zklZ1Et65iwcrqx3/3MK/FH58ms50h" crossorigin="anonymous"></script>
 </body>
 </html>

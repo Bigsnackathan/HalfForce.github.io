@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.19.0';
+  const VERSION = '0.20.0';
   const TEST = DEV && location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -90,7 +90,9 @@
   });
   function jump() { if (POW.fly) return; if (P.onGround) { P.vy = 4.2 * POW.jump * Math.sqrt(POW.size); P.onGround = false; } }
 
+  const push = new V3(); let held = false;   // what others do to you: a shove that wears off
   function moveDesktop(dt) {
+    if (party && party.dead) for (const k in keys) keys[k] = false;
     if (menu.open) for (const k in keys) keys[k] = false;
     let f = 0, s = 0;
     if (keys.KeyW || keys.ArrowUp) f += 1; if (keys.KeyS || keys.ArrowDown) f -= 1;
@@ -101,6 +103,7 @@
     const sp = ((keys.ShiftLeft || keys.ShiftRight || Math.hypot(stick.x, stick.y) > .95) ? RUN : WALK) * POW.speed * Math.sqrt(POW.size);
     const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
     P.pos.x += (fx * f + rx * s) * sp * dt; P.pos.z += (fz * f + rz * s) * sp * dt;
+    if (dt > 0 && push.lengthSq() > 1e-4) { const n = Math.ceil(push.length() * dt / .12); for (let i = 0; i < n; i++) { P.pos.x += push.x * dt / n; P.pos.z += push.z * dt / n; world.collide(P.pos, R * Math.min(2.2, POW.size), H * POW.size); } push.multiplyScalar(Math.exp(-dt * (held ? 0 : P.onGround ? 5 : .6))); } held = false;
     physics(P.pos, dt);
     rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0);
     camera.position.set(P.pos.x, P.pos.y + EYE * POW.size, P.pos.z);
@@ -171,20 +174,21 @@
       gripWas[i] = down;
       if (!c) return;
       const holds = sword.S.hands.some(h => h.i === i);
-      if (down && !was && !holds && !gun.holds(i)) { if (sword.S.hands.length === 0 && gun.holds(i)) {} else if (!(gun.holds(1 - i)) && sword.tryGrab(i, palms[i])) buzz(c, .5, 50); else if (gun.tryGrab(i, palms[i], c.grip.getWorldQuaternion(new THREE.Quaternion()))) buzz(c, .45, 40); else { const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); if (rip.gutGrab(i, palms[i])) buzz(c, .6, 60); else if (props.grab(i, { pos: palms[i], quat: q })) buzz(c, .35, 40); } }
+      if (down && !was && !holds && !gun.holds(i)) { if (sword.S.hands.length === 0 && gun.holds(i)) {} else if (!(gun.holds(1 - i)) && sword.tryGrab(i, palms[i])) buzz(c, .5, 50); else if (gun.tryGrab(i, palms[i], c.grip.getWorldQuaternion(new THREE.Quaternion()))) buzz(c, .45, 40); else { const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); if (rip.gutGrab(i, palms[i])) buzz(c, .6, 60); else if (party.grab(i, palms[i])) buzz(c, .7, 60); else if (props.grab(i, { pos: palms[i], quat: q })) buzz(c, .35, 40); } }
       rip.gutDrive(i, down ? palms[i] : null);
+      if (party.grabs[i]) { if (down) party.carry(i, palms[i], dt); else party.letGo(i); }
       if (!down && was && gun.holds(i)) gun.letGo(i);
       if (!down && props.held[i]) props.release(i);
       if (!down && was && holds) sword.release(i, avatar.torsoPos, avatar.torsoQuat);
       // reset the dummy with X (left controller)
-      if (i === 0 && c.gp.buttons[4] && c.gp.buttons[4].pressed && !xWas && gun.holds(0) !== 'main') { dummy.reset(); rip.clear(); }
+      if (i === 0 && c.gp.buttons[4] && c.gp.buttons[4].pressed && !xWas && gun.holds(0) !== 'main') { if (party.live) dummy.vanish(); else dummy.reset(); rip.clear(); }
       if (i === 0) xWas = !!(c.gp.buttons[4] && c.gp.buttons[4].pressed);
       // Y (left controller): look under the dummy's clothes
       if (i === 0) { const y = !!(c.gp.buttons[5] && c.gp.buttons[5].pressed); if (y && !yWas && gun.holds(0) !== 'main') { dummy.setView(dummy.view + 1); buzz(c, .3, 30); } yWas = y; }
     });
     { const b = L && L.gp.buttons, on = !!(b && ((b[12] && b[12].pressed) || (b[3] && b[3].pressed))); if (on && !menuWas) menu.toggle(); menuWas = on; }   // the menu button (or the left stick pressed in)
     handVR = C2.map((c, i) => { if (!c) { pressWas[i] = false; return null; } const g = c.gp.buttons[1] ? c.gp.buttons[1].value : 0, t = c.gp.buttons[0] ? c.gp.buttons[0].value : 0, on = g > .6 || t > .6, press = on && !pressWas[i]; pressWas[i] = on; const w = c.grip.getWorldQuaternion(new THREE.Quaternion()); return { pos: palms[i], press, trig: t, dir: new V3(0, 0, -1).applyQuaternion(c.aim && c.aim.visible && !(DEV && window.__hfForceVR) ? c.aim.getWorldQuaternion(new THREE.Quaternion()) : w.multiply(fixQ[i])) }; });
-    const carrying = [0, 1].map(i => !!props.held[i]), onGun = [0, 1].map(i => gun.holds(i)), gutting = [0, 1].map(i => !!rip.gutHeld(i)), holding = [0, 1].map(i => carrying[i] || gutting[i] || !!onGun[i] || sword.S.hands.some(h => h.i === i));
+    const carrying = [0, 1].map(i => !!props.held[i]), onGun = [0, 1].map(i => gun.holds(i)), gutting = [0, 1].map(i => !!rip.gutHeld(i)), holding = [0, 1].map(i => !!party.grabs[i] || carrying[i] || gutting[i] || !!onGun[i] || sword.S.hands.some(h => h.i === i));
     /* your height: the game maps your real standing eye height (learned as you play) to EYE_VR above the ground, so
        the ground is a slight bend away (as in Gorilla Tag) whether you're tall, short or sitting; crouch and your view
        goes down with you */
@@ -203,7 +207,7 @@
     if (head.y < -25 || Math.hypot(head.x, head.z) > 140) { rig.position.add(SPAWN.clone().sub(head).setY(1.2 - (head.y - rig.position.y))); ape.reset(rig); }
     // what the sword should follow: each holding hand's palm and controller orientation
     // (the sword's grip follows the controller's grip origin: the handle sits in your fist where the real one is)
-    swordTargets = C2.map((c, i) => { if (!c || !holding[i] || carrying[i] || gutting[i] || onGun[i]) return null; const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); return { pos: c.grip.getWorldPosition(new V3()), quat: q }; });
+    vrFree = holding.map(h => !h); swordTargets = C2.map((c, i) => { if (!c || !holding[i] || party.grabs[i] || carrying[i] || gutting[i] || onGun[i]) return null; const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); return { pos: c.grip.getWorldPosition(new V3()), quat: q }; });
     props.drive(C2.map((c, i) => { if (!c || !carrying[i]) return null; const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); return { pos: PALM.clone().applyMatrix4(c.grip.matrixWorld), quat: q }; }), dt);
     // your hands in the physics: they knock loose things about, and the standing dummy stops them and is pushed
     const free = C2.map((c, i) => c && !holding[i] ? ape.handPos(i).clone() : null);
@@ -238,7 +242,7 @@
   function gunHand(g, i) { const q = g.hand ? g.hand.clone() : g.quat.clone().multiply(fixQ[i]); return { pos: handOrigin(g.pos, q), quat: q, grip: g.grip, trig: g.trig, thumb: g.thumb }; }
   let gunIn = [null, null];
   const ZERO3 = new V3(), lastHand = [new V3(), new V3()], lastBody = new V3(0, -50, 0);
-  let menuWas = false, menuOn = false, handVR = [null, null]; const pressWas = [false, false];
+  let vrFree = [false, false], party = null; let menuWas = false, menuOn = false, handVR = [null, null]; const pressWas = [false, false];
   let gripWas = [false, false], xWas = false, yWas = false, swordTargets = [null, null], vrHands = [null, null];
   const eye = new V3(), eyeQ = new THREE.Quaternion();
   const buzz = (c, v, ms) => { if (BANK.S.set.buzz && c && c.gp && c.gp.hapticActuators && c.gp.hapticActuators[0]) try { c.gp.hapticActuators[0].pulse(v, ms); } catch (e) {} };
@@ -334,12 +338,13 @@
     coin(k) { if (!actx) return; tinkFX(1, k === 'k' ? 1500 : 2300); setTimeout(() => tinkFX(1, k === 'k' ? 2000 : 3000), 85); if (k === 'k') thudFX(.4); },
     no() { note(150, .16, .18, 'square', .06); note(110, .22, .18, 'square', .06, .12); }, tick(u) { metalFX(.35, 1500 + 900 * (u || 0), .03); }, lid() { contactFX({ mat: 'wood', speed: 3 }, null); metalFX(.6, 700, .12); },
     arrive() { const seq = [[0, [262, 330, 392]], [.2, [262, 330, 392]], [.4, [349, 440, 523]], [.8, [392, 494, 587, 784]], [1.25, [523, 659, 784, 1047]]]; for (const [d, c] of seq) for (const f of c) { note(f, d > 1 ? 2 : .5, .07, 'sawtooth', .03, d); note(f * 2, d > 1 ? 1.6 : .35, .05, 'triangle', .02, d); } thudFX(1.4); setTimeout(() => thudFX(1.6), 1250); },
+    clash(k, v) { metalFX(1.2 * v * (.5 + k), 1900 + Math.random() * 500, .16); metalFX(.8 * v * (.4 + k), 3600, .1, .008); tinkFX(.5 * v * k, 2700); }, flesh(v) { wetFX(v, 700, .12); thudFX(.5 * v); }, slash(v) { wetFX(v, 900, .16); cutFX(.6 * v); }, thud(v) { thudFX(v); contactFX({ mat: 'cloth', speed: 4 * v }, null); }, hurt(v) { thudFX(.7 + .7 * v); wetFX(.4 * v, 420, .14); }, shot(r, v) { if (actx) shotFX(r, Math.min(1, v)); },
     win(t) { const c = [[392, 494], [392, 494, 587], [440, 554, 659, 880], [440, 554, 659, 880, 1109], [523, 659, 784, 1047, 1319, 1568]][t]; c.forEach((f, i) => note(f, .5 + t * .12, .13, 'triangle', .02, i * .085)); if (t > 2) thudFX(1.1); }, take() { contactFX({ mat: 'cloth', speed: 2.5 }, null); metalFX(.3, 1300, .06); }, door() { contactFX({ mat: 'wood', speed: 4 }, null); thudFX(.7); },
   };
   function note(f, len, vol, type, att, delay) { const a = actx; if (!a) return; const t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain(); o.type = type || 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + (att || .01)); g.gain.exponentialRampToValueAtTime(.0005, t + len); o.connect(g).connect(a.out); o.start(t); o.stop(t + len + .02); }
   const inVR = () => renderer.xr.isPresenting || !!(DEV && window.__hfForceVR), wardrobe = WEAR.wardrobe(scene, avatar);
   function setting(k, v) { const s = BANK.S.set; if (k) { s[k] = v; BANK.save(); } if (actx) actx.out.gain.value = Math.pow(s.vol / 8, 1.6); fx.ps.amount = s.blood; if (sun.castShadow !== s.shade) { sun.castShadow = s.shade; renderer.shadowMap.needsUpdate = true; } }
-  const menu = makeMenu({ scene, avatar, renderer, state: () => ({ vr: inVR(), eye: inVR() ? eye : camera.position, level: realm.level }), act(what, v) {
+  const menu = makeMenu({ party: () => party, scene, avatar, renderer, state: () => ({ vr: inVR(), eye: inVR() ? eye : camera.position, level: realm.level }), act(what, v) {
     const S = BANK.S; if (what === 'tick') { metalFX(.12, 2600, .015); return; } if (what === 'tap') { buzz(bySide('left'), .5, 30); buzz(bySide('right'), .5, 30); return; }
     if (what === 'click') { metalFX(.35, 1700, .03); buzz(bySide('right'), .35, 18); return; } if (what === 'opened') { sound.take(); for (const k in keys) keys[k] = false; gunTrig = 0; if (document.pointerLockElement) document.exitPointerLock(); return; } if (what === 'closed') { if (!inVR() && started && !touchMode && el.requestPointerLock) try { const p = el.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} return; }
     if (what === 'no') { sound.no(); return; } if (what === 'named') { sound.coin('o'); court.apply(); return; }
@@ -352,6 +357,7 @@
       if (what === 'lock') { OWNER.forget().then(async () => { S.name = 'Gambo'; court.apply(); await BANK.honest(); BANK.save(); realm.arm(); sidearm(); menu.page('set'); court.say('Locked', 'the code is needed again here', false, 4); }); return; }
       if (what === 'enter') { menu.set(false); court.enter(); return; } if (what === 'foe') { foe(v); return; }
     }
+    if (what === 'net') { const N = party.net; if (v[0] === 'quick') N.quick(); else if (v[0] === 'make') N.create(v[1]); else if (v[0] === 'join') N.join(v[1], v[2]); else if (v[0] === 'leave') N.leave(); else if (v[0] === 'friend') party.befriend(v[1]); else if (v[0] === 'block') N.block(v[1].p); else if (v[0] === 'unfriend') { S.friends = S.friends.filter(f => f.k !== v[1]); BANK.save(); N.friends(); } return; }
     if (what === 'arm' || what === 'carry') { S[what] = v; BANK.save(); gunJob = null; realm.arm(); sound.take(); } else if (what === 'sidearm') { S.sidearm = v; BANK.save(); sidearm(); }
     else if (what === 'wear') { const d = WEAR.by[v]; if (!S.wear[v]) { if (!BANK.pay(d.coin, d.cost)) { sound.no(); return; } S.wear[v] = 1; S.on[d.slot] = v; sound.coin(d.coin); } else { S.on[d.slot] = S.on[d.slot] === v ? null : v; sound.take(); } BANK.save(); realm.dress(); }
     else if (what === 'fur' || what === 'cloth') { S[what] = v; BANK.save(); realm.dress(); } else if (what === 'set') setting(v[0], v[1]); else if (what === 'go') { menu.set(false); realm.travel(v); } else if (what === 'ring') ring(); else if (what === 'clean') fx.cleanBodies(); else if (what === 'height') { eyeCal.n = 0; eyeCal.E = 0; }
@@ -360,38 +366,48 @@
   const sidearm = () => { const S = BANK.S, on = S.sidearm, id = S.gun && S.guns[S.gun] ? S.gun : null; if (gun.S.where === 'hand' && (!on || (gun.kind ? gun.kind.id : null) !== id)) { if (inVR()) { gun.S.role = null; gun.S.pos.copy(gun.hipPos(gun.HOLSTER)); gun.letGo(gun.S.main); } else gunToggle(); } gun.setKind(id); gun.worn = on; };
   /* What the owner can do to whoever is in the yard. */
   function foe(what) {
-    if (what === 'fresh') { bellT = 0; ring(); return; } if (realm.level !== 'yard') return; const T = n => dummy.pieces.find(p => p.name === n), up = new V3(0, 1, 0), f = camera.getWorldDirection(new V3()).setY(0).normalize();
+    if (what === 'fresh') { bellT = 0; ring(); return; } if (realm.level !== 'yard' || dummy.mode === 'gone') return; const T = n => dummy.pieces.find(p => p.name === n), up = new V3(0, 1, 0), f = camera.getWorldDirection(new V3()).setY(0).normalize();
     const chop = (p, y, n) => { if (!p || !dummy.pieces.includes(p)) return; p.obj.updateMatrixWorld(true); const c = new V3(); p.obj.userData.box.getCenter(c); if (y !== undefined) c.y = y; dummy.cut(p.obj, new THREE.Plane().setFromNormalAndCoplanarPoint((n || new V3(.15, 1, .05)).clone().normalize().transformDirection(p.obj.matrixWorld), c.applyMatrix4(p.obj.matrixWorld)), f, 6); };
     if (what === 'down') { dummy.toRagdoll(f); return; } if (what === 'head') chop(T('head'), -.1); else if (what === 'half') chop(T('torsoL') || T('torsoR'), 0); else if (what === 'bits') { ['head', 'upperL', 'upperR', 'foreL', 'foreR'].forEach((n, i) => setTimeout(() => chop(T(n), n === 'head' ? -.1 : undefined), i * 90)); setTimeout(() => chop(T('torsoL') || T('torsoR'), 0), 480); }
     if (dummy.mode === 'stand') dummy.toRagdoll(f); const v = what === 'launch' ? [f.x * 5, 9, f.z * 5] : [f.x * 1.5, 3, f.z * 1.5]; for (const p of dummy.pieces) { p.body.wakeUp(); p.body.velocity.set(v[0] + Math.random(), v[1] + Math.random(), v[2] + Math.random()); }
   }
   const court = makeCourt({ scene, camera, avatar, renderer, snd: sound, vr: inVR, third: () => third && !inVR(), eye: () => inVR() ? eye : camera.position, changed: () => { sword.power = POW.dmg; if (fitted !== POW.size) { fitted = POW.size; realm.arm(); for (const b of handBodies) { b.shapes[0].radius = .05 * fitted; b.shapes[0].updateBoundingSphereRadius(); b.updateBoundingRadius(); } camera.near = Math.min(baseNear, .05 * fitted); camera.updateProjectionMatrix(); } if (!POW.fly && !inVR()) P.onGround = false; } }); let fitted = 1; const baseNear = camera.near;
-  const realm = makeRealm({ court: () => court, scene, camera, rig, renderer, market, bank: BANK, dummy, rip, avatar, sword, gun, props, wardrobe, sun, sunDir: map.sunDir, yard: yardObjs, P, ape, snd: sound, buzz: ripBuzz, vr: inVR, started: () => started, menu, reset: () => { dummy.reset(); rip.clear(); }, gate: new V3(0, .85, map.bounds.Z - .15), armed: () => fx.emit({ type: 'redress', obj: sword.obj }) });
+  const realm = makeRealm({ court: () => court, scene, camera, rig, renderer, market, bank: BANK, dummy, rip, avatar, sword, gun, props, wardrobe, sun, sunDir: map.sunDir, yard: yardObjs, P, ape, snd: sound, buzz: ripBuzz, vr: inVR, started: () => started, menu, reset: () => { if (party.live) return; dummy.reset(); rip.clear(); }, party: () => party, gate: new V3(0, .85, map.bounds.Z - .15), armed: () => fx.emit({ type: 'redress', obj: sword.obj }) });
   sidearm(); setting();
+  /* ---------- other people (party.js) ---------- */
+  party = makeParty({ scene, camera, renderer, world, phys, dummy, props, sword, gun, avatar, fx, market, bank: BANK, snd: sound, buzz: ripBuzz, vr: inVR, started: () => started, eye: () => inVR() ? eye : camera.position, realm: () => realm, court: () => court, menu: () => menu, put: (p, y) => { push.set(0, 0, 0); lastBody.y = -50; realm.put(p, y); if (!inVR()) gait.reset(); }, fresh: () => { dummy.reset(); rip.clear(); },
+    shove: v => { if (inVR()) { ape.S.vel.add(v); if (ape.S.vel.length() > 16) ape.S.vel.setLength(16); } else { push.x += v.x; push.z += v.z; if (v.y > .3) { P.vy = Math.max(P.vy, 0) + v.y; P.onGround = false; } } }, vault: v => { if (inVR()) ape.S.vel.add(v); },
+    hold: d => { const v = d.clone().multiplyScalar(9); if (v.length() > 9) v.setLength(9); if (inVR()) ape.S.vel.copy(v); else { held = true; push.set(v.x, 0, v.z); P.vy = v.y; P.onGround = false; } },
+    nudge: (x, z) => { if (!inVR()) { P.pos.x += x; P.pos.z += z; world.collide(P.pos, R * Math.min(2.2, POW.size), H * POW.size); return; } camera.getWorldPosition(head); const m = world.slide(head, new V3(x, 0, z), .15 * POW.size, 1, 3).pos.sub(head); rig.position.x += m.x; rig.position.z += m.z; rig.updateMatrixWorld(true); },
+    disarm: () => { if (gun.S.where === 'hand') { gun.S.role = null; gun.S.pos.copy(gun.hipPos(gun.HOLSTER)); gun.letGo(gun.S.main); } swingT = -1; if (sword.S.state === 'held') sword.desktopToggle(avatar.torsoPos, avatar.torsoQuat); else sword.recall(); punch = null; ripT = null; } });
+  gun.foes = (p, d, L) => party.live ? party.inWay(p, d, L) : null; if (BANK.S.friends.length) party.net.friends();
+  const invited = () => { const m = /^#room=([A-Za-z0-9]{6})$/.exec(location.hash); if (!m) return; history.replaceState(null, '', location.pathname + location.search); if (started) party.net.join(m[1]); else roomWaiting = m[1]; }; let roomWaiting = null; invited(); addEventListener('hashchange', invited);
   // who's playing: the owner's key may already be here; and a gift may have come with the address
   let waiting = null; const opened = async () => { const p = await OWNER.read(location.hash); if (location.hash.startsWith('#gift')) history.replaceState(null, '', location.pathname + location.search); if (!p) return; if (started) court.open(p); else waiting = p; };
   OWNER.ready.then(() => { if (BANK.S.name === OWNER.NAME && !OWNER.has) { BANK.S.name = 'Gambo'; BANK.save(); } if (OWNER.has) court.crownHim(); court.apply(); sidearm(); realm.arm(); }); opened(); addEventListener('hashchange', opened);
   GUARD.on(what => { court.apply(); if (what === 'clock') court.say('Too fast', 'no coins while the clock is being hurried', false, 5); });
   const TOLD = { old: ['An old save', 'the coins in it have been spent already'], broken: ['Save repaired', 'it had been changed: the last good one is back'], unsigned: ['Not his to give', 'items without Ali’s seal were taken out'] };
-  const arrive = () => { const n = TOLD[BANK.news]; if (n) setTimeout(() => court.say(n[0], n[1], false, 5), 700); if (OWNER.on) setTimeout(() => court.enter(), 350); if (waiting) { const p = waiting; waiting = null; setTimeout(() => court.open(p), OWNER.on ? 5200 : 900); } };
+  const arrive = () => { if (roomWaiting) { party.net.join(roomWaiting); roomWaiting = null; } const n = TOLD[BANK.news]; if (n) setTimeout(() => court.say(n[0], n[1], false, 5), 700); if (OWNER.on) setTimeout(() => court.enter(), 350); if (waiting) { const p = waiting; waiting = null; setTimeout(() => court.open(p), OWNER.on ? 5200 : 900); } };
   // the purses, and a way into the menu without a keyboard
   const purse = $('purse'), pn = {}; for (const k of ['o', 'k']) { const c = BANK.icon(k); purse.appendChild(c); pn[k] = purse.appendChild(document.createElement('b')); } const fill = S => { pn.o.textContent = S.o; pn.k.textContent = S.k; }; fill(BANK.S); BANK.on(fill); $('burger').onclick = e => { e.stopPropagation(); menu.toggle(); };
   /* Desktop, empty-handed: left click punches, one fist then the other. */
   let punch = null, fist = 1; const PUNCH = .34;
   function punchStart() { if (punch && punch.t < .2) return; fist = 1 - fist; punch = { t: 0, i: fist, hit: false }; }
   let daze = 0; function strike(p, dir, k) { daze += k * POW.dmg * Math.max(1, POW.size); dummy.shove(p, dir.multiplyScalar(dummy.mode !== 'stand' ? 4 * Math.min(6, POW.dmg) : daze >= 2.9 ? 40 * Math.min(3, Math.sqrt(POW.dmg)) : 7 + daze * 2)); if (daze >= 2.9) daze = 0; }   // blows add up: about three in quick succession put someone on the floor
-  function punchStep(dt) { daze = Math.max(0, daze - dt * .3); if (!punch) return; punch.t += dt; if (punch.t > .1 && !punch.hit) { punch.hit = true; const f = new V3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); for (const r of [.35, .55, .75, .95].map(r => r * Math.max(1, POW.size))) { const p = camera.position.clone().addScaledVector(f, r), h = dummy.pieces.find(q => { const b = q.obj.userData.box; return b && b.clone().expandByScalar(.05).containsPoint(p.clone().applyMatrix4(new THREE.Matrix4().copy(q.obj.matrixWorld).invert())); }); if (h) { strike(p, f.clone().setY(0).normalize(), h.name === 'head' ? 1.5 : 1); dummy.events.push({ part: h.name, speed: 3.6, pos: p, hand: true }); thudFX(.8); break; } } } if (punch.t > PUNCH) punch = null; }
+  function punchStep(dt) { daze = Math.max(0, daze - dt * .3); if (!punch) return; punch.t += dt; if (punch.t > .1 && !punch.hit) { punch.hit = true; const f = new V3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); if (party.live && party.punch(camera.position, f, 1.05 * Math.max(1, POW.size))) return; for (const r of [.35, .55, .75, .95].map(r => r * Math.max(1, POW.size))) { const p = camera.position.clone().addScaledVector(f, r), h = dummy.pieces.find(q => { const b = q.obj.userData.box; return b && b.clone().expandByScalar(.05).containsPoint(p.clone().applyMatrix4(new THREE.Matrix4().copy(q.obj.matrixWorld).invert())); }); if (h) { strike(p, f.clone().setY(0).normalize(), h.name === 'head' ? 1.5 : 1); dummy.events.push({ part: h.name, speed: 3.6, pos: p, hand: true }); thudFX(.8); break; } } } if (punch.t > PUNCH) punch = null; }
   function punchHand(i, camQ) { if (!punch || punch.i !== i) return null; const u = punch.t / PUNCH, k = u < .3 ? u / .3 : 1 - (u - .3) / .7, e = k * k * (3 - 2 * k), q = camQ.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, (i ? 1 : -1) * 1.2 * (1 - e)))); return { pos: new V3((i ? 1 : -1) * (.2 - .13 * e), -.2 + .1 * e, -.24 - .44 * e).multiplyScalar(POW.size).applyQuaternion(camQ).add(camera.position), quat: q, grip: 1, trig: 1 }; }
   let bellT = 0;
-  function ring() { daze = 0; if (performance.now() - bellT < 1200) return; bellT = performance.now(); dummy.reset(); props.reset(); rip.clear(); gun.reset(); fx.cleanBodies(); chime(); bellV += 9; if (realm.level !== 'yard') realm.show(); }
+  function ring() { daze = 0; if (performance.now() - bellT < 1200) return; bellT = performance.now(); if (party.live) { dummy.vanish(); rip.clear(); fx.cleanBodies(); chime(); bellV += 9; return; } dummy.reset(); props.reset(); rip.clear(); gun.reset(); fx.cleanBodies(); chime(); bellV += 9; if (realm.level !== 'yard') realm.show(); }
   function chime() { const a = actx; if (!a) return; for (const f of [880, 1320, 1760]) { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.12, a.currentTime); g.gain.exponentialRampToValueAtTime(.001, a.currentTime + 1.4); o.connect(g).connect(a.out); o.start(); o.stop(a.currentTime + 1.5); } }
   // desktop sword: F draws and sheathes, left click swings (a procedural cut: wind up, strike, recover)
   addEventListener('keydown', e => {
-    if (!started) return;
+    if (!started) return; if (party.dead && !['KeyM', 'Tab', 'Escape'].includes(e.code)) return;
     if ((e.code === 'KeyM' || e.code === 'Tab') && !e.repeat) { e.preventDefault(); menu.toggle(); return; } if (menu.open) { if (e.code === 'Escape') menu.set(false); return; }
     if (e.code === 'KeyE' && realm.hot) { if (!e.repeat) realm.use(); return; }
     if (e.code === 'KeyT' && !e.repeat) { if (gun.S.where === 'hand') gunToggle(); ripStart(); }
     if (e.code === 'KeyG') { if (ripT && !ripT.end) return; ripT = null; }
+    if (e.code === 'KeyG' && party.grabs[1]) { party.letGo(1, new V3(0, .22, -1).normalize().applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')).multiplyScalar(7.5)); return; }
+    if (e.code === 'KeyG' && party.live && !props.held[1] && sword.S.state !== 'held' && gun.S.where !== 'hand') { const d = new V3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); for (const r of [.4, .65, .9, 1.15]) if (party.grab(1, camera.position.clone().addScaledVector(d, r * Math.max(1, POW.size)))) return; }
     if (e.code === 'KeyG' && rip.gutHeld(1)) { rip.gutDrive(1, null); return; }
     if (e.code === 'KeyG' && sword.S.state !== 'held' && gun.S.where !== 'hand') { if (props.held[1]) { const f = new V3(0, .12, -1).normalize().applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); props.release(1, f.multiplyScalar(Math.min(7.5, 26 / (props.held[1].body.mass + 2)))); } else { const d = new V3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); for (const r of [.4, .6, .8, 1, 1.2, 1.4]) { const p = camera.position.clone().addScaledVector(d, r); if (rip.gutGrab(1, p, .1)) { gutAt.copy(p); return; } }
       for (const r of [.5, .8, 1.1, 1.4]) if (props.grab(1, Object.assign(carryAt(), { pos: camera.position.clone().addScaledVector(d, r) }), .28, true)) break; } }
@@ -400,13 +416,13 @@
     if (e.code === 'KeyC' && !e.repeat && gun.S.where === 'hand' && !gunJob) gunJob = { what: 'rack', t: 0 };
     if (e.code === 'KeyR') { if (gun.S.where === 'hand') { if (!gunJob && !e.repeat) gunJob = { what: 'reload', t: 0 }; } else ring(); }
     if (e.code === 'KeyN') dummy.setView(dummy.view + 1);   // clothed, muscles, skeleton and organs, skeleton
-    if (e.code === 'KeyE' && !e.repeat) { const f = new V3(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); const p = camera.position.clone().addScaledVector(f, .7); if (Math.hypot(p.x - DUMMY_AT.x, p.z - DUMMY_AT.z) < 1.1 * Math.max(1, POW.size) && realm.level === 'yard') { strike(p, f, 1); thudFX(.5); } }
+    if (e.code === 'KeyE' && !e.repeat) { const f = new V3(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); const p = camera.position.clone().addScaledVector(f, .7); if (party.live) { party.shove(p, f); return; } if (Math.hypot(p.x - DUMMY_AT.x, p.z - DUMMY_AT.z) < 1.1 * Math.max(1, POW.size) && realm.level === 'yard') { strike(p, f, 1); thudFX(.5); } }
   });
   /* Desktop pistol: Q draws, click fires, right click looks down the sights, R changes magazine, C racks the slide. The
      left hand does the same things to the same parts as in VR; this only moves it. */
   let clickAte = false, gunJob = null, gunTrig = 0, gunADS = 0, gunAds = false;
   addEventListener('mouseup', e => { if (e.button === 0) gunTrig = 0; if (e.button === 2) gunAds = false; }); el.addEventListener('contextmenu', e => e.preventDefault());
-  el.addEventListener('mousedown', e => { if (started && menu.open) { menu.set(false); return; } if (started && e.button === 0 && realm.hot && !renderer.xr.isPresenting) { realm.use(); clickAte = true; return; } clickAte = false; if (started && e.button === 0 && gun.S.where !== 'hand' && sword.S.state !== 'held' && !props.held[1] && !ripT && !touchMode && document.pointerLockElement === el) punchStart(); if (!started || gun.S.where !== 'hand') return; if (e.button === 0) gunTrig = 1; if (e.button === 2) gunAds = true; });
+  el.addEventListener('mousedown', e => { if (started && menu.open) { menu.set(false); return; } if (party.dead) { clickAte = true; return; } if (started && e.button === 0 && realm.hot && !renderer.xr.isPresenting) { realm.use(); clickAte = true; return; } clickAte = false; if (started && e.button === 0 && gun.S.where !== 'hand' && sword.S.state !== 'held' && !props.held[1] && !ripT && !touchMode && document.pointerLockElement === el) punchStart(); if (!started || gun.S.where !== 'hand') return; if (e.button === 0) gunTrig = 1; if (e.button === 2) gunAds = true; });
   function gunToggle() {
     gunJob = null; const S = gun.S; if (S.where === 'hand') { S.role = null; S.pos.copy(gun.hipPos(gun.HOLSTER)); gun.letGo(S.main); return; }
     if (sword.S.state === 'held') { swingT = -1; sword.desktopToggle(avatar.torsoPos, avatar.torsoQuat); } ripT = null; props.release(0); props.release(1);
@@ -440,6 +456,7 @@
   /* What the pistol does to the rest of the game: sound, buzz, sparks, holes. */
   function gunEvent(ev) {
     const S = gun.S, main = bySide(S.main ? 'right' : 'left'), oth = bySide(S.main ? 'left' : 'right'), hand = ev.hand === undefined ? null : bySide(ev.hand ? 'right' : 'left');
+    if (ev.kind === 'launch') { party.fired(ev.pos, ev.dir); return; } if (ev.kind === 'foe') { party.shotAt(ev.ref, ev.pos, ev.dir, ev.dmg); return; }
     if (ev.kind === 'fire') { shotFX(ev.gun && ev.gun.loud, ev.gun && ev.gun.auto ? .6 : 1); buzz(main, 1, 70); if (ev.two) buzz(oth, .7, 50); }
     else if (ev.kind === 'dry') { metalFX(.5, 2600, .03); buzz(main, .4, 18); }
     else if (ev.kind === 'rear') { metalFX(.7, 1500, .07); metalFX(.4, 3100, .04, .012); buzz(oth, .7, 30); buzz(main, .4, 20); }
@@ -591,7 +608,7 @@
     sword.drive(swordTargets, dt);
     dummy.preStep(dt, vr ? eye : camera.position);
     // (slow motion: the world only, never your own view or hands)
-    slow = Math.max(0, slow - dt); const wdt = slow > 0 && BANK.S.set.slow ? dt * .4 : POW.slow ? dt * .3 : dt;
+    slow = Math.max(0, slow - dt); const wdt = party.live ? dt : slow > 0 && BANK.S.set.slow ? dt * .4 : POW.slow ? dt * .3 : dt;
     if (dt > 0) phys.step(wdt); if (!vr) punchStep(dt);
     for (const p of dummy.pieces) if (p.soft) p.squeeze = props.held.some(h => h && h.item === p); dummy.postStep(wdt); props.post();
     gun.update(dt, wdt, gunIn);
@@ -616,7 +633,8 @@
       }
     }
     { const s = !vr && zoomed && gun.long && gun.kind.zoom && gunADS > .7 && gun.S.where === 'hand'; if (s !== scoped) { scoped = s; $('scope').classList.toggle('gone', !s); avatar.root.visible = !s; } if (s) gun.obj.visible = false; }   // (the eye at the scope sees only through it)
-    sword.update(dt, avatar.torsoPos, avatar.torsoQuat, dummy); wardrobe.update(dt); court.update(dt); GUARD.update();
+    sword.update(dt, avatar.torsoPos, avatar.torsoQuat, dummy); wardrobe.update(dt); court.update(dt); GUARD.update(); if (!vr && party.grabs[1]) party.carry(1, carryAt().pos, dt); party.update(dt, vr ? vrFree : null);
+    { const v = !party.dead; if (sword.scab.visible !== v || !v) { sword.scab.visible = sword.obj.visible = wardrobe.root.visible = v; if (!v) gun.obj.visible = false; } }   // (dead: nothing of yours is left standing)
     menuOn = menu.update(dt, vr ? handVR[1] : null); realm.update(dt, vr ? eye : camera.position, vr ? handVR.map((h, i) => h && !(i && menuOn) ? h : null) : null, menu.open && !vr);
     // the bell: a hand or the blade touching it stands the dummy up again
     const near = p => p && p.distanceTo(BELL) < .13;
@@ -684,7 +702,7 @@
 
   // test hooks
   if (DEV) window.__hf = { gun, gunToggle, set gunTrig(v) { gunTrig = v; }, set gunAds(v) { gunAds = v; }, get gunJob() { return gunJob; }, props, rip, ripStart, bellPost, handBodies, bodyBody,
-    VERSION, fx, scene, camera, renderer, world, map, P, rig, keys, frame, start, ctrl, moveVR, ape, avatar, phys, sword, dummy, gait, ring, swing: () => { swingT = 0; }, get swordTargets() { return swordTargets; }, setThird, court, market, realm, menu, wardrobe, handVR: () => handVR, setting,
+    VERSION, fx, scene, camera, renderer, world, map, P, rig, keys, frame, start, ctrl, moveVR, ape, avatar, phys, sword, dummy, gait, ring, swing: () => { swingT = 0; }, get swordTargets() { return swordTargets; }, setThird, party, push, court, market, realm, menu, wardrobe, handVR: () => handVR, setting,
     render: () => renderer.render(scene, camera),
     advance: s => { for (let t = 0; t < s; t += 1 / 60) frame(1 / 60); },
     look: (x, y, z, yaw, pitch, fov) => { P.pos.set(x, y, z); P.yaw = yaw; P.pitch = pitch || 0; P.vy = 0; if (fov) { baseFov = fov; camera.fov = fov; camera.updateProjectionMatrix(); } frame(0); },

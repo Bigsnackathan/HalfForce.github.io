@@ -35,6 +35,9 @@ const OWNER = (() => {
   async function read(hash) { const m = /^#gift=([\w.-]+)$/.exec(hash || ''), p = m && await open(m[1]); return p ? Object.assign(p, { cert: m[1] }) : null; }
   const GOT = 'halfforce.gifts.1', seen = n => { let L = []; try { L = JSON.parse(localStorage.getItem(GOT) || '[]'); } catch (e) {} if (L.includes(n)) return true; L.push(n); try { localStorage.setItem(GOT, JSON.stringify(L.slice(-400))); } catch (e) {} return false; };
 
+  /* Proving who you are to another player: he makes up a word, the owner signs it together with both players' numbers, so
+     the answer is no use to anyone else or at any other time. */
+  const oath = (c, from, to) => utf(`half force owner|${c}|${from}|${to}`), vouch = async (c, from, to) => key ? en(await C.sign(SIG, key, oath(c, from, to))) : null, vouched = async (s, c, from, to) => { try { return await check(oath(c, from, to), un(s)); } catch (e) { return false; } };
   const reserved = s => /^a[l1|][i1|!]$/i.test(s.replace(/[^a-z0-9|!]/gi, ''));   // nobody else gets the name, or one that looks like it
-  return { NAME, ready, open, framed, unlock, forget, gift, read, seen, reserved, isCall: s => /^\/\*\s*ali\s*$/i.test(s), get has() { return !!key; }, get on() { return !!key && BANK.S.name === NAME; }, onChange: f => subs.push(f) };
+  return { NAME, ready, vouch, vouched, open, framed, unlock, forget, gift, read, seen, reserved, isCall: s => /^\/\*\s*ali\s*$/i.test(s), get has() { return !!key; }, get on() { return !!key && BANK.S.name === NAME; }, onChange: f => subs.push(f) };
 })();

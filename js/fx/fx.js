@@ -192,6 +192,7 @@ function makeFX(o) {
     } else ps.spawn('blood', ev.at, { count: 1 + 2 * Math.random(), dir: out, spread: .9, speed: [.2, .9], size: [.0006, .0025], inherit, colors: pal.blood });
     ragdoll.bleed(obj, ev.at, out, half, 60 + 220 * ev.frac, FX.rand(7, 13) * (.5 + ev.frac), body);
     for (const a of ev.arteries || []) { const g = ch.get(a.obj); if (g) ragdoll.spurt(a.obj, g.toLocal(a.p, new V3()), out.clone().transformDirection(g.U.uFxInv.value), a.r, pieceBody(a.obj)); }
+    if (ev.own === false) return;   // (somebody else's blade)
     wetBlade(ev.kind === 'slash' ? 1 : .25);
     // the blade is bloodied where it bit
     markBlade(ev.at, 1.5, .012 + ev.depth * .1, .9, .3);
