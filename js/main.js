@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.11.1';
+  const VERSION = '0.12.0';
   const TEST = location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -266,8 +266,16 @@
   const props = makeProps(scene, phys, dummy, map.MAT);
   const rip = makeRip(scene, phys, dummy, props, ev => {   // pulling the head off
     fx.emit(Object.assign({ type: 'rip' }, ev, { kind: ev.kind }));
-    if (ev.kind === 'snap') wetFX(.35, 700, .07); else if (ev.kind === 'pop') { wetFX(.6, 1500, .05); wetFX(.4, 320, .16); ripBuzz(.8, 30); } else if (ev.kind === 'tear') { wetFX(1, 420, .5); ripBuzz(1, 160); } else if (ev.kind === 'crack') { wetFX(.7, 1900, .04); ripBuzz(.6, 25); } else if (ev.kind === 'split') { wetFX(.7, 900, .14); ripBuzz(.9, 50); } else if (ev.kind === 'out') { wetFX(1.1, 520, .45); cutFX(.6); ripBuzz(1, 160); }
+    if (ev.kind === 'crack') { crunchFX(.7, 3); ripBuzz(.6, 25); }
+    else if (ev.kind === 'split') { crunchFX(.7 + ev.n * .08, 4 + ev.n); wetFX(.35 + ev.n * .1, 700, .16); ripBuzz(.7 + ev.n * .06, 45); jolt(.5); }
+    else if (ev.kind === 'tear') { crunchFX(1.3, 10); wetFX(1.2, 480, .55); wetFX(.8, 1300, .3); thudFX(1); ripBuzz(1, 200); jolt(1.4); slow = .5; }
+    else if (ev.kind === 'pop') { crunchFX(.9, 5); wetFX(.45, 380, .13); ripBuzz(.9, 35); jolt(.7); }
+    else if (ev.kind === 'snap') { if (ev.what === 'tendon') { crunchFX(.9, 1); thudFX(.35); ripBuzz(.8, 25); } else if (ev.what === 'pipe') { wetFX(.9, 900, .12); thudFX(.5); ripBuzz(.7, 40); } else wetFX(ev.what === 'vessel' ? .5 : .55, ev.what === 'vessel' ? 1500 : 620, .1); }
+    else if (ev.kind === 'out') { crunchFX(1.2, 7); wetFX(1.3, 330, .5); wetFX(.8, 1000, .35); thudFX(1.1); ripBuzz(1, 220); jolt(1); slow = .6; }
   });
+  let slow = 0;                                                 // a moment of slow motion when it gives way
+  // the body jerks with every bone that comes loose
+  const jolt = k => { for (const p of dummy.pieces) if (p.body.type === CANNON.Body.DYNAMIC && /^(torso|upper|fore)/.test(p.name)) { const v = p.body.angularVelocity, u = p.name[0] === 't' ? 1.2 : 3; v.x += (Math.random() - .5) * u * k; v.z += (Math.random() - .5) * u * k; p.body.velocity.y += .18 * k; p.body.wakeUp(); } };
   const ripBuzz = (v, ms) => { for (const c of ctrl) buzz(c, v, ms); };
   // your hands as physics bodies (VR), so they push the dummy and the pieces
   const handBodies = [0, 1].map(() => {
@@ -315,12 +323,12 @@
     const r = ripT; if (!r) return false; if (!props.held[1]) { props.release(0); ripT = null; return false; }
     r.t += dt; const S = rip.state;
     if (!r.end) {   // hauling: strain against the skin until it bursts, then drag the rest out
-      if (S && S.torn) r.far += dt * .3; else r.far += (.29 - r.far) * Math.min(1, dt * 1.6);
+      if (S && S.torn) r.far += dt * (.2 + .16 * Math.max(0, Math.sin(r.t * 5))); else r.far += (.2 + .05 * Math.max(0, Math.sin(r.t * 6)) - r.far) * Math.min(1, dt * 7) * Math.min(1, r.t * 1.5);
       r.H.pos.copy(r.h0).addScaledVector(r.d, r.far + (S && S.torn ? .008 : .02) * Math.sin(r.t * 19) * Math.min(1, r.t));
       if ((S && S.torn && !S.inside && !S.whole) || r.far > .85) r.end = r.t; props.drive([r.B, r.H], dt); return true;
     }
     if (props.held[0]) props.release(0);
-    const c = carryAt(), k = Math.min(1, (r.t - r.end) / .7), e = k * k * (3 - 2 * k); c.pos.y += .22; props.drive([null, { pos: r.H.pos.clone().lerp(c.pos, e), quat: r.H.quat.clone().slerp(c.quat, e) }], dt); return true;   // then hold it up; G throws it
+    const c = carryAt(), k = Math.min(1, (r.t - r.end) / 1.6), e = k * k * (3 - 2 * k); c.pos.y += .22; props.drive([null, { pos: r.H.pos.clone().lerp(c.pos, e), quat: r.H.quat.clone().slerp(c.quat, e) }], dt); return true;   // then hold it up; G throws it
   }
   // where a carried thing is held on desktop: in front of you, a little below your eyes
   function carryAt() { const e = new THREE.Euler(P.pitch * .7, P.yaw, 0, 'YXZ'); return { pos: new V3(.1, -.16, -.52).applyEuler(e).add(new V3(P.pos.x, P.pos.y + EYE, P.pos.z)), quat: new THREE.Quaternion().setFromEuler(e) }; }
@@ -403,9 +411,11 @@
     // physics: the sword follows its hands, the dummy balances (or falls), then everything steps together
     sword.drive(swordTargets, dt);
     dummy.preStep(dt, vr ? eye : camera.position);
-    if (dt > 0) phys.step(dt);
+    // (slow motion: the world only, never your own view or hands)
+    slow = Math.max(0, slow - dt); const wdt = slow > 0 ? dt * .4 : dt;
+    if (dt > 0) phys.step(wdt);
     dummy.postStep(); props.post();
-    { const k = rip.update(dt); if (k > 0 && vr) ripBuzz(k * .4, 14); }
+    { const k = rip.update(dt, wdt); if (k > 0 && vr) ripBuzz(k * .4, 14); }
     // the bell swings when it's struck, its clapper behind it
     if (Math.abs(bellA) + Math.abs(bellV) > .002) { bellV += (-52 * bellA - 1.1 * bellV) * dt; bellA += bellV * dt; bellPost.bell.rotation.x = THREE.MathUtils.clamp(bellA, -.9, .9); clapA += (bellA - clapA) * Math.min(1, dt * 9); bellPost.clapper.rotation.x = -bellPost.bell.rotation.x + clapA * .8; }
     // the player's body
@@ -439,7 +449,7 @@
       else if (ev.unstab) { fx.emit(Object.assign({ type: 'unstab' }, ev)); buzzAll(.6, 60); }
       else if (ev.speed > .8) { contactFX({ mat: 'cloth', speed: ev.speed }, null); if (vr) sword.S.hands.forEach(h => buzz(bySide(h.i ? 'right' : 'left'), Math.min(1, ev.speed / 4), 30)); }
     }
-    fx.update(dt, vr ? eye : camera.position);
+    fx.update(wdt, vr ? eye : camera.position);
     if (map.update) map.update(dt);
   }
   // wet sounds: a burst of noise through a low band, broken up into slaps
@@ -448,6 +458,14 @@
     for (let i = 0; i < n; i++) { if (i % 260 === 0) g = Math.pow(Math.random(), 1.6) * 1.4; d[i] = (Math.random() * 2 - 1) * g * Math.pow(1 - i / n, 1.3); }
     const s = a.createBufferSource(), f = a.createBiquadFilter(), v = a.createGain(); s.buffer = buf; f.type = 'lowpass'; f.frequency.value = freq * rndSnd(); f.Q.value = 4; v.gain.value = .5 * vol; s.connect(f).connect(v).connect(a.destination); s.start();
   }
+  // bone: a handful of hard little cracks, close together
+  function crunchFX(vol, n) {
+    const a = actx; if (!a) return; const L = (a.sampleRate * .16) | 0, buf = a.createBuffer(1, L, a.sampleRate), d = buf.getChannelData(0);
+    for (let k = 0; k < n; k++) { const at = (Math.pow(k / Math.max(1, n), .8) * .11 + Math.random() * .012) * a.sampleRate | 0, amp = .4 + Math.random() * .6, dk = 1 / (a.sampleRate * (.0012 + Math.random() * .004)); for (let i = 0; at + i < L && i < 900; i++) d[at + i] += (Math.random() * 2 - 1) * amp * Math.exp(-i * dk); }
+    const s = a.createBufferSource(), f = a.createBiquadFilter(), v = a.createGain(); s.buffer = buf; f.type = 'bandpass'; f.frequency.value = 1500 * rndSnd(); f.Q.value = .7; v.gain.value = 1.1 * vol; s.connect(f).connect(v).connect(a.destination); s.start();
+  }
+  // weight behind it: a short low thump
+  function thudFX(vol) { const a = actx; if (!a) return; const o = a.createOscillator(), v = a.createGain(), t = a.currentTime; o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(38, t + .16); v.gain.setValueAtTime(.55 * vol, t); v.gain.exponentialRampToValueAtTime(.001, t + .24); o.connect(v).connect(a.destination); o.start(t); o.stop(t + .26); }
   const rndSnd = () => .8 + Math.random() * .45;
   function cutFX(vol) {
     const a = actx; if (!a) return; vol = vol || 1;

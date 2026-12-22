@@ -224,11 +224,12 @@ function makeFX(o) {
     if (ev.type === 'rip') {          // the head coming off (rip.js)
       const p = ev.pos, B = (n, o) => ps.spawn('blood', p, Object.assign({ count: n, dir: t.up, spread: 1.6, speed: [.1, .9], size: [.0011, .0042], colors: pal.blood, jitter: .025, min: 1 }, o));
       if (ev.kind === 'drip') B(1, { noLod: true, dir: t.a.set(0, -1, 0), spread: .3, speed: [0, .15], size: [.0018, .0042], jitter: .004 });
-      else if (ev.kind === 'split') B(10, { speed: [.2, 1.1], jitter: .012 });
+      else if (ev.kind === 'split') B(8 + 5 * ev.n, { speed: [.2, .8 + .2 * ev.n], jitter: .03 });
+      else if (ev.kind === 'snap' && ev.what === 'vessel') { B(16, { speed: [.6, 2.2], jitter: .006 }); if (ev.torso && ev.a) ragdoll.spurt(ev.torso.obj, ev.a.clone(), new V3(ev.a.x * 5, 1, -.15).normalize(), .005, ev.torso.body); }
       else if (ev.kind === 'snap') B(7, { speed: [.3, 1.5], jitter: .01 });
-      else if (ev.kind === 'pop') { B(12, { speed: [.3, 1.4] }); }
+      else if (ev.kind === 'pop') { B(15, { speed: [.3, 1.4] }); }
       else if (ev.kind === 'tear') { B(70, { speed: [.5, 2.3], min: 16 }); if (ev.torso) ragdoll.bleed(ev.torso.obj, ev.root, new V3(0, 1, 0), .06, 120, 7, ev.torso.body); if (ev.head) ragdoll.bleed(ev.head.obj, p, new V3(0, -1, 0), .06, 120, 7, ev.head.body); ps.spawn('gib', p, { count: 8, dir: t.up, spread: 1.5, speed: [.4, 1.6], size: [.002, .006], colors: pal.gib, jitter: .04, min: 3 }); }
-      else if (ev.kind === 'out') { B(46, { speed: [.5, 2.2], min: 12 }); ps.spawn('gib', p, { count: 12, dir: t.up, spread: 1.6, speed: [.5, 2], size: [.002, .007], colors: pal.gib, jitter: .03, min: 3 }); if (ev.torso) for (const s of [-1, 1]) ragdoll.spurt(ev.torso.obj, new V3(s * .03, .224, -.02), new V3(s * .15, 1, -.1).normalize(), .006, ev.torso.body); if (ev.head) ragdoll.bleed(ev.head.obj, ev.root || p, new V3(0, -1, 0), .05, 90, 8, ev.head.body); }
+      else if (ev.kind === 'out') { B(46, { speed: [.5, 2.2], min: 12 }); ps.spawn('gib', p, { count: 12, dir: t.up, spread: 1.6, speed: [.5, 2], size: [.002, .007], colors: pal.gib, jitter: .03, min: 3 }); if (ev.torso && ev.root) ragdoll.bleed(ev.torso.obj, ev.root, new V3(0, 1, 0), .03, 150, 6, ev.torso.body); if (ev.head) ragdoll.bleed(ev.head.obj, ev.root || p, new V3(0, -1, 0), .05, 90, 8, ev.head.body); }
       return;
     }
     if (ev.type === 'cut') return cut(ev);

@@ -88,6 +88,7 @@ stops your hands and body and is pushed or knocked over by them. Stones, buckets
 (`js/props.js`); grab them, or any loose limb, with grip in VR or G on desktop, and throw them. `js/kit.js` models the
 sword, scabbard, bell post, barrels, stones and props.
 
-**Pulling the head off** (`js/rip.js`). One hand on the head, the other on the body, and pull (hold T on desktop). The skin
-stretches and holds, barely giving, until it wears through and bursts away; then the flesh stretches out in ropes that neck in, stick together and snap, and the spine slides out of the
-body, fixed to the skull. The body really loses its spine; the head keeps what was left of the neck and can still be cut.
+**Pulling the head off** (`js/rip.js`). One hand on the head, the other on the body, and pull (hold T on desktop). The neck
+cracks open a little at a time, then gives way: muscle bands, tendons, windpipe and vessels stretch and break each in
+their own way, and the spine comes out with the skull, bone by bone. The body really loses its spine; the head keeps
+what was left of the neck and can still be cut.
