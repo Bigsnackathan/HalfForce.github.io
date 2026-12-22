@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.12.1';
+  const VERSION = '0.13.0';
   const TEST = location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -266,12 +266,12 @@
   const props = makeProps(scene, phys, dummy, map.MAT);
   const rip = makeRip(scene, phys, dummy, props, ev => {   // pulling the head off
     fx.emit(Object.assign({ type: 'rip' }, ev, { kind: ev.kind }));
-    if (ev.kind === 'crack') { crunchFX(.7, 3); ripBuzz(.6, 25); }
-    else if (ev.kind === 'split') { crunchFX(.7 + ev.n * .08, 4 + ev.n); wetFX(.35 + ev.n * .1, 700, .16); ripBuzz(.7 + ev.n * .06, 45); jolt(.5); }
-    else if (ev.kind === 'tear') { crunchFX(1.3, 10); wetFX(1.2, 480, .55); wetFX(.8, 1300, .3); thudFX(1); ripBuzz(1, 200); jolt(1.4); slow = .5; }
-    else if (ev.kind === 'pop') { crunchFX(.9, 5); wetFX(.45, 380, .13); ripBuzz(.9, 35); jolt(.7); }
-    else if (ev.kind === 'snap') { if (ev.what === 'tendon') { crunchFX(.9, 1); thudFX(.35); ripBuzz(.8, 25); } else if (ev.what === 'pipe') { wetFX(.9, 900, .12); thudFX(.5); ripBuzz(.7, 40); } else wetFX(ev.what === 'vessel' ? .5 : .55, ev.what === 'vessel' ? 1500 : 620, .1); }
-    else if (ev.kind === 'out') { crunchFX(1.2, 7); wetFX(1.3, 330, .5); wetFX(.8, 1000, .35); thudFX(1.1); ripBuzz(1, 220); jolt(1); slow = .6; }
+    const k = ev.size || 1;
+    if (ev.kind === 'tear') { crunchFX(1.1 * k, Math.round(9 * k)); wetFX(1.1 * k, 480, .55); wetFX(.8 * k, 1300, .3); thudFX(k); ripBuzz(1, 160 * k); jolt(1.3 * k); slow = .45 * k; }
+    else if (ev.kind === 'joint') { crunchFX(1.4, 2); thudFX(1); wetFX(.7, 520, .2); ripBuzz(1, 70); jolt(1); }                 // the ball leaves the socket
+    else if (ev.kind === 'pop') { crunchFX(.9 * k, ev.join === 'body' ? 7 : 5); wetFX(.45 * k, 380, .16); if (ev.join === 'body') thudFX(.4); ripBuzz(.9, 35); jolt(.7); }
+    else if (ev.kind === 'snap') { if (ev.what === 'tendon') { crunchFX(.9, 1); thudFX(.35); ripBuzz(.8, 25); } else if (ev.what === 'pipe') { wetFX(.9, 900, .12); thudFX(.5); ripBuzz(.7, 40); } else if (ev.what === 'gut') { wetFX(1.1, 300, .3); wetFX(.6, 1100, .12); ripBuzz(.7, 50); } else wetFX(ev.what === 'vessel' ? .5 : .55, ev.what === 'vessel' ? 1500 : 620, .1); }
+    else if (ev.kind === 'out') { crunchFX(1.1 * k, 7); wetFX(1.2 * k, 330, .5); wetFX(.8, 1000, .35); thudFX(1.1 * k); ripBuzz(1, 200 * k); jolt(k); slow = Math.max(slow, .5 * k); }
   });
   let slow = 0;                                                 // a moment of slow motion when it gives way
   // the body jerks with every bone that comes loose
@@ -302,7 +302,7 @@
   // desktop sword: F draws and sheathes, left click swings (a procedural cut: wind up, strike, recover)
   addEventListener('keydown', e => {
     if (!started) return;
-    if (e.code === 'KeyT') ripStart();
+    if (e.code === 'KeyT' && !e.repeat) ripStart();
     if (e.code === 'KeyG') { if (ripT && !ripT.end) return; ripT = null; }
     if (e.code === 'KeyG' && sword.S.state !== 'held') { if (props.held[1]) { const f = new V3(0, .12, -1).normalize().applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); props.release(1, f.multiplyScalar(Math.min(7.5, 26 / (props.held[1].body.mass + 2)))); } else { const d = new V3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); for (const r of [.5, .8, 1.1, 1.4]) if (props.grab(1, Object.assign(carryAt(), { pos: camera.position.clone().addScaledVector(d, r) }), .28, true)) break; } }
     if (e.code === 'KeyF') { ripT = null; props.release(0); props.release(1); const was = sword.S.state; sword.desktopToggle(avatar.torsoPos, avatar.torsoQuat); if (sword.S.state === 'held' && was !== 'held') drawT = { t: 0, p: sword.S.pos.clone(), q: sword.S.quat.clone() }; }
@@ -311,22 +311,33 @@
     if (e.code === 'KeyE') { const f = new V3(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); const p = camera.position.clone().addScaledVector(f, .7); if (p.distanceTo(DUMMY_AT.clone().setY(.5)) < 1.2) dummy.shove(p, f.multiplyScalar(40)); }
   });
   el.addEventListener('mousedown', e => { if (started && e.button === 0 && sword.S.state === 'held') swingT = 0; });
-  /* Desktop: T takes the dummy by the head and the body and pulls them apart. */
+  /* Desktop: hold T to pull apart what you're looking at: the head, an arm (at the shoulder), or the body down the middle. */
   let ripT = null;
-  function ripStart() {
-    const h = dummy.pieces.find(p => p.name === 'head'), b = dummy.pieces.find(p => /^torso[LR]$/.test(p.name)); if (!h || !b || ripT || rip.state || h.obj.position.distanceTo(camera.position) > 1.7) return;
+  function ripStart(want) {
+    if (ripT) return; const dir = new V3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')), T = n => dummy.pieces.find(p => p.name === n), mid = p => { const c = new V3(); p.obj.userData.box.getCenter(c); return c.applyQuaternion(p.obj.quaternion).add(p.obj.position); };
+    const L = T('torsoL'), Rr = T('torsoR'), body = L && Rr && dummy.joinBetween(L, Rr) === 'body', opts = [];
+    const add = (what, p, other, bias) => { if (!p || !other || (want && want !== what) || !dummy.joinBetween(p, other)) return; const v = mid(p).sub(camera.position), a = v.length(); if (a < 1.9) opts.push({ what, p, other, s: v.normalize().angleTo(dir) + bias }); };
+    add('head', T('head'), L, -.02); add('head', T('head'), Rr, -.02); for (const s of ['L', 'R']) for (const n of ['fore', 'upper']) add('arm' + s, T(n + s), T('torso' + s), 0); if (body) { add('body', Rr, L, -.04); add('body', L, Rr, -.04); }
+    const o = opts.sort((a, b) => a.s - b.s)[0]; if (!o || (!want && o.s > .5)) return;
     if (sword.S.state === 'held') { swingT = -1; sword.desktopToggle(avatar.torsoPos, avatar.torsoQuat); } props.release(0); props.release(1);
-    const q = new THREE.Quaternion(), H = { pos: h.obj.position.clone(), quat: q }, B = { pos: b.obj.position.clone().add(new V3(0, .02, 0)), quat: q }, d = H.pos.clone().sub(B.pos).normalize().add(new V3(0, .9, 0)).normalize();
-    props.take(1, H, { item: h, prop: false }); props.take(0, B, { item: b, prop: false }); ripT = { t: 0, far: 0, end: 0, H, B, d, h0: H.pos.clone() };
+    const q = new THREE.Quaternion(), H = { pos: o.p.obj.position.clone(), quat: q }, B = { pos: o.other.obj.position.clone(), quat: q }, right = new V3(1, 0, 0).applyAxisAngle(new V3(0, 1, 0), P.yaw); let d;
+    if (o.what === 'body') { d = new V3(o.p.name === 'torsoR' ? 1 : -1, 0, 0).applyQuaternion(o.p.obj.quaternion).setY(0).normalize(); H.pos.addScaledVector(d, .06); B.pos.addScaledVector(d, -.06); }
+    else if (o.what === 'head') d = H.pos.clone().sub(B.pos).normalize().add(new V3(0, .9, 0)).normalize();
+    else { d = mid(o.p).sub(mid(o.other)).setY(0).normalize(); d.addScaledVector(right, d.dot(right) < 0 ? -.4 : .4).setY(.35).normalize(); }
+    let turn = null; if (/^arm/.test(o.what)) {   // hold the arm by its middle, and turn it to lie along the pull, so the bone comes straight out of the socket
+      const y = new V3(0, 1, 0).applyQuaternion(o.p.obj.quaternion); H.pos.addScaledVector(y, .2); turn = new THREE.Quaternion().setFromUnitVectors(y, d); }
+    const flip = o.what !== 'head' && H.pos.clone().sub(B.pos).dot(right) < 0, i = flip ? 0 : 1;   // the hand on that side takes it
+    props.take(i, H, { item: o.p, prop: false }); props.take(1 - i, B, { item: o.other, prop: false }); ripT = { t: 0, far: 0, end: 0, H, B, d, h0: H.pos.clone(), b0: B.pos.clone(), i, turn, what: o.what };
   }
   function ripStep(dt) {
-    const r = ripT; if (!r) return false; if (!props.held[1]) { props.release(0); ripT = null; return false; }
-    r.t += dt; const S = rip.state;
-    if (!r.end) {   // hauling: strain against the skin until it bursts, then drag the rest out
-      r.far += dt * .5 * Math.min(1, r.t * 2.5);
-      r.H.pos.copy(r.h0).addScaledVector(r.d, r.far);
-      if ((S && S.torn && !S.inside && !S.whole) || r.far > .85) r.end = r.t; props.drive([r.B, r.H], dt); return true;
+    const r = ripT; if (!r) return false; const set = (h, b) => { const a = [null, null]; a[r.i] = h; a[1 - r.i] = b; props.drive(a, dt); }; if (!props.held[r.i]) { props.release(1 - r.i); ripT = null; return false; }
+    r.t += dt; const S = rip.state, two = r.what === 'body';
+    if (!r.end) {   // hauling
+      r.far += dt * (two ? .55 : .5) * Math.min(1, r.t * 2.5); r.H.pos.copy(r.h0).addScaledVector(r.d, two ? r.far / 2 : r.far); if (r.turn) { const u = Math.min(1, r.far / .3); r.H.quat = new THREE.Quaternion().slerp(r.turn, u * u * (3 - 2 * u)); } if (two) r.B.pos.copy(r.b0).addScaledVector(r.d, -r.far / 2);
+      if ((r.t > .4 && S && !S.inside && !S.whole) || r.far > (two ? .95 : .85)) r.end = r.t; set(r.H, r.B); return true;
     }
+    if (two) { props.release(0); props.release(1); ripT = null; return true; }
+    if (r.i === 0) { const it = props.held[0].item; props.release(0); props.release(1); props.take(1, r.H, { item: it, prop: false }); r.i = 1; }
     if (props.held[0]) props.release(0);
     const c = carryAt(), k = Math.min(1, (r.t - r.end) / 1.6), e = k * k * (3 - 2 * k); c.pos.y += .22; props.drive([null, { pos: r.H.pos.clone().lerp(c.pos, e), quat: r.H.quat.clone().slerp(c.quat, e) }], dt); return true;   // then hold it up; G throws it
   }

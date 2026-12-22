@@ -88,7 +88,7 @@ stops your hands and body and is pushed or knocked over by them. Stones, buckets
 (`js/props.js`); grab them, or any loose limb, with grip in VR or G on desktop, and throw them. `js/kit.js` models the
 sword, scabbard, bell post, barrels, stones and props.
 
-**Pulling the head off** (`js/rip.js`). One hand on the head, the other on the body, and pull (hold T on desktop). The neck
-gives at once: muscle bands, tendons, windpipe and vessels stretch and break each in
-their own way, and the spine comes out with the skull, bone by bone. The body really loses its spine; the head keeps
-what was left of the neck and can still be cut.
+**Pulling it apart** (`js/rip.js`). Take hold of two parts of the dummy and pull (on desktop, hold T at what you're looking
+at): the head comes off with its spine, an arm pops out of its shoulder, a forearm off at the elbow, a hand at the wrist,
+and the body splits down the middle, ribs first, guts strung between the halves. Muscle, tendon, vessels, nerves, fat and
+cloth each stretch and break in their own way. Every part that comes off can still be cut, held and thrown.

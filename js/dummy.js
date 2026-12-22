@@ -223,8 +223,38 @@ function makeDummy(scene, renderer, phys, opts) {
       W.src = strip(W.src); if (W.whole) W.whole = strip(W.whole); W.key = null; W.open = true; MONKEY.dress(p.obj); events.push({ redress: p.name, obj: p.obj });
     }
     const torso = pieces.find(p => p.name === T0.name), s = box.getSize(new V3()), full = necks.length > 1; if (!torso) return null;
-    return { head, torso, torsoName: T0.name, centre: new V3(full ? 0 : (box.min.x + box.max.x) / 2, Y, (box.min.z + box.max.z) / 2), rx: full ? s.x / 2 : s.x / 2, rz: s.z / 2, spineZ: .037, tint: tint.slice(0, 3).map(c => c / Math.max(1, tint[3])) };
+    return { mob: head, base: torso, c: new V3(full ? 0 : (box.min.x + box.max.x) / 2, Y, (box.min.z + box.max.z) / 2), rx: full ? s.x / 2 : s.x / 2, rz: s.z / 2, spineZ: .037 };
   }
+  /* What would come apart if these two were pulled from each other: 'neck', 'body' (the two halves), or a joint of the
+     arms ('shL', 'elR', ...). Null if they aren't joined, or are one piece. */
+  function joinBetween(p, q) {
+    const E = mode === 'stand' ? JOINTS.map(([a, b, , key]) => ({ a: pieces.find(k => k.name === a), b: pieces.find(k => k.name === b), key })).concat([{ a: pieces.find(k => k.name === 'torsoL'), b: pieces.find(k => k.name === 'torsoR'), key: 'body' }]) : joints.map(j => ({ a: j.a, b: j.b, key: j.lock ? 'body' : j.key }));
+    const from = new Map([[p, null]]), todo = [p]; while (todo.length && !from.has(q)) { const x = todo.shift(); for (const e of E) { const y = e.a === x ? e.b : e.b === x ? e.a : null; if (y && !from.has(y)) { from.set(y, { x, key: e.key }); todo.push(y); } } }
+    if (!from.has(q)) return null; const way = []; for (let x = q; from.get(x); x = from.get(x).x) way.push(from.get(x).key);
+    if (way.some(k => /^neck/.test(k))) return 'neck'; const sh = way.filter(k => /^sh/.test(k)); if (sh.length) return sh[(Math.random() * sh.length) | 0];   // (an arm comes off at the shoulder)
+    return way.find(k => /^el/.test(k)) || way.find(k => /^wr/.test(k)) || (way.includes('body') ? 'body' : null);
+  }
+  /* Tear that join: { base, mob, c, rx, rz, k } in the base's frame, +y toward the mob (+x for the body). The limb is cut
+     through just past the joint, so both ends are open flesh. */
+  function tear(key) {
+    if (mode === 'stand') toRagdoll(new V3(0, 0, 0)); limp = null; if (key === 'neck') return tearHead();
+    if (key === 'body') {
+      const j = joints.find(j => j.lock && /^torso/.test(j.a.name)); if (!j) return null; const L = /^torsoL/.test(j.a.name) ? j.a : j.b, Rr = L === j.a ? j.b : j.a; if (!L.obj.userData.src) return null;
+      unjoint(j);   // (the head goes with one half)
+      { const n = joints.filter(k => /^neck/.test(k.key || '')); if (n.length > 1) unjoint(n[(Math.random() * 2) | 0]); }
+      open(L); open(Rr); for (const p of [L, Rr]) p.body.wakeUp();
+      const faces = {}; for (const o of L.obj.userData.src) if (o.isCap) { const n = o.name, P = o.g.pos, F = faces[n] || (faces[n] = []); for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i]) < .002) F.push(new V3(0, P[i + 1], P[i + 2])); }
+      for (const k in faces) if (!faces[k].length) delete faces[k]; if (!faces.muscle) return null; return { base: L, mob: Rr, c: new V3(0, .02, 0), rx: .1, rz: .1, faces };
+    }
+    const j = joints.find(j => j.key === key); if (!j) return null; const wr = /^wr/.test(key), p = wr ? j.a : j.b, Y = wr ? MONKEY.D.FORE - .03 : .034; if (!p.obj.userData.src) return null;
+    p.obj.updateMatrixWorld(true); const pl = new THREE.Plane(new V3(0, 1, 0), -Y).applyMatrix4(p.obj.matrixWorld), from = events.length, r = cut(p.obj, pl, pl.normal.clone(), 1, true); if (!r) return null;
+    const cen = o => { const c = new V3(); o.userData.box.getCenter(c); return c.y; }, two = r.slice().sort((a, b) => cen(a) - cen(b)), base = two[0].userData.piece, mob = two[1].userData.piece; if (!pieces.includes(base) || !pieces.includes(mob)) return null;
+    const fork = events.splice(from).filter(e => e.cut).map(e => ({ from: e.from, objs: e.objs })); events.push({ fork });
+    const box = new THREE.Box3(), v = new V3(); for (const o of base.obj.userData.src) if (o.name === 'muscle' && o.isCap) for (let i = 0; i < o.g.pos.length; i += 3) if (Math.abs(o.g.pos[i + 1] - Y) < .003) box.expandByPoint(v.set(o.g.pos[i], o.g.pos[i + 1], o.g.pos[i + 2])); if (box.isEmpty()) return null;
+    const s = box.getSize(new V3()), c = box.getCenter(new V3()); return { base, mob, c: c.setY(Y), rx: s.x / 2, rz: s.z / 2, k: Math.min(1.1, (s.x + s.z) / 4 / .045) };
+  }
+  // the body has been pulled open: an organ or two falls out of each half
+  function spillHalves(a, b) { for (const [p, s] of [[a, -1], [b, 1]]) { if (!p || !pieces.includes(p)) continue; const pl = new THREE.Plane(new V3(s, 0, 0), 0).applyMatrix4(p.obj.matrixWorld), U = p.obj.userData; U.section = U.section || { size: .3, centre: new V3(), normal: new V3(-s, 0, 0) }; spill(p.obj, pl, new V3(0, 0, 0)); } }
   function topple() { const a = Math.random() * 6.283; limp = { dir: new V3(Math.cos(a), 0, Math.sin(a)), t: 5, hard: 2 };
     for (const p of pieces) if (/^torso/.test(p.name)) { const b = p.body; b.wakeUp(); b.applyImpulse(new C.Vec3(limp.dir.x * p.mass * 1.5, 0, limp.dir.z * p.mass * 1.5), new C.Vec3(b.position.x, b.position.y + .28, b.position.z)); } }
   // someone has hold of the standing dummy: it leans after the hand, and comes down if it's hauled far enough
@@ -444,5 +474,5 @@ function makeDummy(scene, renderer, phys, opts) {
     if (best) best.body.applyImpulse(new C.Vec3(impulse.x, impulse.y, impulse.z), new C.Vec3(point.x, point.y, point.z));
   }
   build();
-  return { preStep, postStep, cut, wound, stab, pieceOf, ghostSword, setView, get view() { return view; }, get blood() { return blood; }, cutTargets, partOfBody, reset, shove, press, tug, tearHead, topple, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
+  return { preStep, postStep, cut, wound, stab, pieceOf, ghostSword, setView, get view() { return view; }, get blood() { return blood; }, cutTargets, partOfBody, reset, shove, press, tug, tear, joinBetween, spillHalves, topple, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
 }
