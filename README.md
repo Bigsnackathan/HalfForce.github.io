@@ -81,3 +81,9 @@ until it drops (an arm cut most of the way through drops it at once).
 - `js/fx/` — effects: `core.js` (quality, pooling, impact detection), `particles.js`, `materials.js` (dynamic
   materials, surface and clothing controllers), `environment.js` (marks on the yard), `character.js` (character and
   ragdoll integration), `fx.js` (what each kind of impact looks like)
+
+**Physics and collisions.** Body parts collide as chains of balls measured from their own models (`js/phys.js`), joints bend
+only as far as real ones, and a fast blade is stepped twice as finely so it can't jump through a rail. The standing dummy
+stops your hands and body and is pushed or knocked over by them. Stones, buckets, a stool and a crate are loose
+(`js/props.js`); grab them, or any loose limb, with grip in VR or G on desktop, and throw them. `js/kit.js` models the
+sword, scabbard, bell post, barrels, stones and props.

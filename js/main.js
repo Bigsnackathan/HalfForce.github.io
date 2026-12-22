@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.8.0';
+  const VERSION = '0.9.0';
   const TEST = location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -106,6 +106,7 @@
   // gravity, steps, walls for a feet position (in place)
   function physics(p, dt) {
     world.collide(p, R, H);
+    if (dt > 0) { const c = new V3(p.x, p.y + .42, p.z), v = c.clone().sub(lastBody).divideScalar(dt); if (lastBody.y < -40 || v.length() > 9) v.set(0, 0, 0); if (dummy.press('body', c, .17, v, dt, 4)) { p.x = c.x; p.z = c.z; } lastBody.set(p.x, p.y + .42, p.z); setHandBody(bodyBody, lastBody, dt); }
     const g = settle(p);
     if (p.y > g.y + .02 || P.vy > 0) { P.vy -= G * dt; p.y += P.vy * dt; if (p.y <= g.y) { p.y = g.y; P.vy = 0; P.onGround = true; } else P.onGround = false; }
     else { p.y = g.y; P.vy = 0; P.onGround = true; }   // steps up (or down a little) snap
@@ -164,7 +165,8 @@
       gripWas[i] = down;
       if (!c) return;
       const holds = sword.S.hands.some(h => h.i === i);
-      if (down && !was && !holds && sword.tryGrab(i, palms[i])) buzz(c, .5, 50);
+      if (down && !was && !holds) { if (sword.tryGrab(i, palms[i])) buzz(c, .5, 50); else { const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); if (props.grab(i, { pos: palms[i], quat: q })) buzz(c, .35, 40); } }
+      if (!down && props.held[i]) props.release(i);
       if (!down && was && holds) sword.release(i, avatar.torsoPos, avatar.torsoQuat);
       // reset the dummy with X (left controller)
       if (i === 0 && c.gp.buttons[4] && c.gp.buttons[4].pressed && !xWas) dummy.reset();
@@ -172,7 +174,7 @@
       // Y (left controller): look under the dummy's clothes
       if (i === 0) { const y = !!(c.gp.buttons[5] && c.gp.buttons[5].pressed); if (y && !yWas) { dummy.setView(dummy.view + 1); buzz(c, .3, 30); } yWas = y; }
     });
-    const holding = [0, 1].map(i => sword.S.hands.some(h => h.i === i));
+    const carrying = [0, 1].map(i => !!props.held[i]), holding = [0, 1].map(i => carrying[i] || sword.S.hands.some(h => h.i === i));
     /* your height: the game maps your real standing eye height (learned as you play) to EYE_VR above the ground, so
        the ground is a slight bend away (as in Gorilla Tag) whether you're tall, short or sitting; crouch and your view
        goes down with you */
@@ -189,9 +191,15 @@
     if (head.y < -25 || Math.hypot(head.x, head.z) > 140) { rig.position.add(SPAWN.clone().sub(head).setY(1.2 - (head.y - rig.position.y))); ape.reset(rig); }
     // what the sword should follow: each holding hand's palm and controller orientation
     // (the sword's grip follows the controller's grip origin: the handle sits in your fist where the real one is)
-    swordTargets = C2.map((c, i) => { if (!c || !holding[i]) return null; const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); return { pos: c.grip.getWorldPosition(new V3()), quat: q }; });
-    // hands for the physics (they push the dummy and the pieces)
-    handBodies.forEach((b, i) => setHandBody(b, holding[i] ? null : (C2[i] && ape.handPos(i)), dt));
+    swordTargets = C2.map((c, i) => { if (!c || !holding[i] || carrying[i]) return null; const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); return { pos: c.grip.getWorldPosition(new V3()), quat: q }; });
+    props.drive(C2.map((c, i) => { if (!c || !carrying[i]) return null; const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); return { pos: PALM.clone().applyMatrix4(c.grip.matrixWorld), quat: q }; }), dt);
+    // your hands in the physics: they knock loose things about, and the standing dummy stops them and is pushed
+    const free = C2.map((c, i) => c && !holding[i] ? ape.handPos(i).clone() : null);
+    free.forEach((p, i) => {
+      if (p) { const b = handBodies[i].position, v = b.y > -40 && dt > 0 ? new V3(p.x - lastHand[i].x, p.y - lastHand[i].y, p.z - lastHand[i].z).divideScalar(dt) : new V3(); lastHand[i].copy(p); if (v.length() > 12) v.setLength(12); const k = dummy.press('hand' + i, p, .05, v, dt); if (k) buzz(C2[i], k.hit ? Math.min(1, .3 + k.speed / 5) : Math.min(.35, k.pen * 3), k.hit ? 45 : 12); }
+      setHandBody(handBodies[i], p, dt);
+    });
+    { const t = avatar.torsoPos, v = lastBody.y > -40 && dt > 0 ? t.clone().sub(lastBody).divideScalar(dt) : new V3(); lastBody.copy(t); if (v.length() > 6) v.setLength(6); dummy.press('body', t.clone(), .15, v, dt, 5); setHandBody(bodyBody, t, dt); }
     // pose the body: the head is the headset; free hands are where the locomotion put them, sword hands on the grip
     camera.getWorldQuaternion(hq);
     const onSword = sword.handPoses();
@@ -201,11 +209,12 @@
       if (onSword[i]) { const q = onSword[i].quat.clone().multiply(fixQ[i]); return { pos: handOrigin(onSword[i].pos, q), quat: q, grip: 1, trig: 1 }; }
       const gq = new THREE.Quaternion(); c.grip.getWorldQuaternion(gq); const q = gq.clone().multiply(fixQ[i]);
       // the locomotion keeps the palm point out of walls; the grip origin is that point less the palm offset
-      const gp = ape.handPos(i).clone().sub(PALM.clone().applyQuaternion(gq));
+      const gp = (free[i] || PALM.clone().applyMatrix4(c.grip.matrixWorld)).clone().sub(PALM.clone().applyQuaternion(gq));
       return { pos: handOrigin(gp, q), quat: q, grip: gv, trig: tv };
     });
     eye.copy(head); eyeQ.copy(hq);
   }
+  const lastHand = [new V3(), new V3()], lastBody = new V3(0, -50, 0);
   let gripWas = [false, false], xWas = false, yWas = false, swordTargets = [null, null], vrHands = [null, null];
   const eye = new V3(), eyeQ = new THREE.Quaternion();
   const buzz = (c, v, ms) => { if (c && c.gp && c.gp.hapticActuators && c.gp.hapticActuators[0]) try { c.gp.hapticActuators[0].pulse(v, ms); } catch (e) {} };
@@ -240,27 +249,30 @@
 
   /* ---------- training: physics, the sword on your back, the dummy, the gait ---------- */
   // the reset post beside the dummy: strike or press its bell to stand the dummy up again
-  const BELL = new V3(1.5, .95, .9);
+  const BELL = new V3(1.5, .95, .9); let bellPost, bellA = 0, bellV = 0, clapA = 0;
   {
-    const wt = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x6e5541).convertSRGBToLinear(), roughness: .85 });
     const brass = new THREE.MeshStandardMaterial({ color: new THREE.Color(0xc9a24a).convertSRGBToLinear(), roughness: .3, metalness: .9 });
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(.05, .06, 1.15, 12), wt); post.position.set(BELL.x, .575, BELL.z); post.castShadow = true; scene.add(post);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(.3, .04, .04), wt); arm.position.set(BELL.x - .1, 1.12, BELL.z); scene.add(arm);
-    const bell = new THREE.Mesh(new THREE.SphereGeometry(.085, 20, 12, 0, Math.PI * 2, 0, Math.PI * .62), brass); bell.position.set(BELL.x - .2, 1.08, BELL.z); bell.rotation.x = Math.PI; bell.castShadow = true; scene.add(bell);
-    BELL.set(BELL.x - .2, 1.04, BELL.z);
-    world.cylinder(post.position.x, 0, post.position.z, .055, 1.15, 'wood');
+    map.MAT.iron.userData.trim = true;                       // (hoops and hooks: no shadow pass of their own)
+    bellPost = KIT.bellPost(scene, map.MAT.woodV, map.MAT.iron, brass, BELL.x, BELL.z);
+    MONKEY.bake(bellPost.group, [bellPost.bell]); MONKEY.bake(bellPost.bell, [bellPost.clapper]); MONKEY.bake(bellPost.clapper);
+    world.solid(BELL.x, 0, BELL.z, .11, 1.25, .11, 'wood');
+    BELL.copy(bellPost.at);
   }
   const phys = makePhys(world);                // built after every solid exists, mirror included
   const sword = makeSword(scene, renderer, phys);
   const DUMMY_AT = new V3(0, 0, .9);
   const dummy = makeDummy(scene, renderer, phys, { pos: DUMMY_AT, yaw: 0 });
   const gait = makeGait(world);
+  const props = makeProps(scene, phys, dummy, map.MAT);
   // your hands as physics bodies (VR), so they push the dummy and the pieces
   const handBodies = [0, 1].map(() => {
     const b = new CANNON.Body({ mass: 0, type: CANNON.Body.KINEMATIC, collisionFilterGroup: phys.G.HAND, collisionFilterMask: phys.G.DUMMY | phys.G.PIECE });
-    b.addShape(new CANNON.Sphere(.055)); b.position.set(0, -50, 0); phys.W.addBody(b); return b;
+    b.addShape(new CANNON.Sphere(.05)); b.position.set(0, -50, 0); phys.W.addBody(b); return b;
   });
   handBodies.forEach((b, i) => { b.fx = { kind: 'hand', mat: 'fur', obj: avatar.P[i ? 'handR' : 'handL'] }; });
+  // and your body, so you shoulder things aside instead of walking through them
+  const bodyBody = new CANNON.Body({ mass: 0, type: CANNON.Body.KINEMATIC, collisionFilterGroup: phys.G.HAND, collisionFilterMask: phys.G.DUMMY | phys.G.PIECE });
+  for (const [y, r] of [[-.12, .16], [.1, .16]]) bodyBody.addShape(new CANNON.Sphere(r), new CANNON.Vec3(0, y, 0)); bodyBody.position.set(0, -50, 0); phys.W.addBody(bodyBody);
   // procedural effects: impacts, droplets, marks on the yard, the bodies and the sword (js/fx/)
   const fx = makeFX({ scene, renderer, world, phys, dummy, sword, avatar, gait, desktop: () => !(renderer.xr.isPresenting || window.__hfForceVR) });
   renderer.xr.addEventListener('sessionstart', () => fx.setQuality('vr'));
@@ -268,20 +280,24 @@
   function setHandBody(b, p, dt) {
     if (!p) { b.position.set(0, -50, 0); b.velocity.set(0, 0, 0); return; }
     if (dt > 0 && b.position.y > -40) b.velocity.set((p.x - b.position.x) / dt, (p.y - b.position.y) / dt, (p.z - b.position.z) / dt); else b.velocity.set(0, 0, 0);
+    if (b.velocity.norm() > 12) b.velocity.scale(12 / b.velocity.norm(), b.velocity);   // (a snap turn is not a punch)
     b.position.set(p.x, p.y, p.z);
   }
   let bellT = 0;
-  function ring() { if (performance.now() - bellT < 1200) return; bellT = performance.now(); dummy.reset(); fx.cleanBodies(); chime(); }
+  function ring() { if (performance.now() - bellT < 1200) return; bellT = performance.now(); dummy.reset(); props.reset(); fx.cleanBodies(); chime(); bellV += 9; }
   function chime() { const a = actx; if (!a) return; for (const f of [880, 1320, 1760]) { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.12, a.currentTime); g.gain.exponentialRampToValueAtTime(.001, a.currentTime + 1.4); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 1.5); } }
   // desktop sword: F draws and sheathes, left click swings (a procedural cut: wind up, strike, recover)
   addEventListener('keydown', e => {
     if (!started) return;
-    if (e.code === 'KeyF') { const was = sword.S.state; sword.desktopToggle(avatar.torsoPos, avatar.torsoQuat); if (sword.S.state === 'held' && was !== 'held') drawT = { t: 0, p: sword.S.pos.clone(), q: sword.S.quat.clone() }; }
+    if (e.code === 'KeyG' && sword.S.state !== 'held') { if (props.held[1]) { const f = new V3(0, .12, -1).normalize().applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); props.release(1, f.multiplyScalar(Math.min(7.5, 26 / (props.held[1].body.mass + 2)))); } else { const d = new V3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); for (const r of [.5, .8, 1.1, 1.4]) if (props.grab(1, Object.assign(carryAt(), { pos: camera.position.clone().addScaledVector(d, r) }), .28, true)) break; } }
+    if (e.code === 'KeyF') { props.release(1); const was = sword.S.state; sword.desktopToggle(avatar.torsoPos, avatar.torsoQuat); if (sword.S.state === 'held' && was !== 'held') drawT = { t: 0, p: sword.S.pos.clone(), q: sword.S.quat.clone() }; }
     if (e.code === 'KeyR') ring();
     if (e.code === 'KeyN') dummy.setView(dummy.view + 1);   // clothed, muscles, skeleton and organs, skeleton
     if (e.code === 'KeyE') { const f = new V3(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); const p = camera.position.clone().addScaledVector(f, .7); if (p.distanceTo(DUMMY_AT.clone().setY(.5)) < 1.2) dummy.shove(p, f.multiplyScalar(40)); }
   });
   el.addEventListener('mousedown', e => { if (started && e.button === 0 && sword.S.state === 'held') swingT = 0; });
+  // where a carried thing is held on desktop: in front of you, a little below your eyes
+  function carryAt() { const e = new THREE.Euler(P.pitch * .7, P.yaw, 0, 'YXZ'); return { pos: new V3(.1, -.16, -.52).applyEuler(e).add(new V3(P.pos.x, P.pos.y + EYE, P.pos.z)), quat: new THREE.Quaternion().setFromEuler(e) }; }
   let swingT = -1, drawT = null;
   /* The swing is an arc in one plane: the blade turns about a fixed axis (so its edge leads all the way), from the
      guard (pointing ahead and up) back over the right shoulder, then down through the target to the lower left, and
@@ -355,19 +371,22 @@
     else {
       moveDesktop(started ? dt : 0);
       swordTargets = sword.S.state === 'held' ? desktopSwordTarget(dt) : [null, null];
+      props.drive([null, props.held[1] ? carryAt() : null], dt);
     }
     // physics: the sword follows its hands, the dummy balances (or falls), then everything steps together
     sword.drive(swordTargets, dt);
     dummy.preStep(dt, vr ? eye : camera.position);
     if (dt > 0) phys.step(dt);
-    dummy.postStep();
+    dummy.postStep(); props.post();
+    // the bell swings when it's struck, its clapper behind it
+    if (Math.abs(bellA) + Math.abs(bellV) > .002) { bellV += (-52 * bellA - 1.1 * bellV) * dt; bellA += bellV * dt; bellPost.bell.rotation.x = THREE.MathUtils.clamp(bellA, -.9, .9); clapA += (bellA - clapA) * Math.min(1, dt * 9); bellPost.clapper.rotation.x = -bellPost.bell.rotation.x + clapA * .8; }
     // the player's body
     if (vr) { const g = world.sphereCast(eye, new V3(0, -2.5, 0), .05); avatar.pose(eye, eyeQ, vrHands, dt, { groundY: g ? g.pos.y - .05 : eye.y - EYE_VR }); }
     else {
       const holding = [0, 1].map(i => sword.S.hands.some(h => h.i === i));
       const body = gait.update(Math.max(dt, 1e-3), P.pos, P.yaw, holding);
       const onSword = sword.handPoses();
-      const hands = body.hands.map((h, i) => { if (onSword[i]) { const q = onSword[i].quat.clone().multiply(fixQ[i]); return { pos: handOrigin(onSword[i].pos, q), quat: q, grip: 1, trig: 1 }; } return h ? { pos: h.pos, quat: h.quat, grip: .75, trig: .75 } : null; });
+      const hands = body.hands.map((h, i) => { if (i === 1 && props.held[1]) { const k = carryAt(), q = k.quat.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.5, 0, 0))), b = props.held[1].body; return { pos: new V3(b.position.x, b.position.y - .02, b.position.z).add(new V3(.03, -.05, .1).applyQuaternion(k.quat)), quat: q, grip: .35, trig: .35 }; } if (onSword[i]) { const q = onSword[i].quat.clone().multiply(fixQ[i]); return { pos: handOrigin(onSword[i].pos, q), quat: q, grip: 1, trig: 1 }; } return h ? { pos: h.pos, quat: h.quat, grip: .75, trig: .75 } : null; });
       const camQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ'));
       avatar.pose(camera.position, camQ, hands, dt, body);
       if (third) {   // pull the camera back over the shoulder, without going through walls
@@ -378,7 +397,7 @@
     }
     sword.update(dt, avatar.torsoPos, avatar.torsoQuat, dummy);
     // the bell: a hand or the blade touching it stands the dummy up again
-    const near = p => p && p.distanceTo(BELL) < .14;
+    const near = p => p && p.distanceTo(BELL) < .13;
     if ((vr && vrHands.some(h => h && near(h.pos))) || sword.S.blade.some(near)) ring();
     // hits on the dummy: a thump, and a buzz in the hands holding the sword
     for (const ev of dummy.events.splice(0)) {
@@ -411,7 +430,7 @@
   });
 
   // test hooks
-  window.__hf = {
+  window.__hf = { props, bellPost, handBodies, bodyBody,
     VERSION, fx, scene, camera, renderer, world, map, P, rig, keys, frame, start, ctrl, moveVR, ape, avatar, phys, sword, dummy, gait, ring, swing: () => { swingT = 0; }, get swordTargets() { return swordTargets; }, setThird: v => { third = v; camera.layers[v ? 'enable' : 'disable'](avatar.HEAD_LAYER); },
     render: () => renderer.render(scene, camera),
     advance: s => { for (let t = 0; t < s; t += 1 / 60) frame(1 / 60); },

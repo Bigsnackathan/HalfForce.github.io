@@ -14,31 +14,14 @@ function makeSword(scene, renderer, phys, opts) {
 
   /* ---------- the model (sword frame: origin at the middle of the grip, +y to the tip, blade flat in the x-y plane) ---------- */
   const obj = new THREE.Group(); scene.add(obj);
-  {
-    const add = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x || 0, y || 0, z || 0); o.castShadow = o.receiveShadow = true; obj.add(o); return o; };
-    // blade: a flattened diamond section tapering to a point, with a shallow fuller
-    const bl = L.TIP - L.BLADE0, prof = [];
-    const sh = new THREE.Shape(); sh.moveTo(-.024, 0); sh.lineTo(-.02, bl * .8); sh.lineTo(0, bl); sh.lineTo(.02, bl * .8); sh.lineTo(.024, 0); sh.lineTo(-.024, 0);
-    const bg = new THREE.ExtrudeGeometry(sh, { depth: .004, bevelEnabled: true, bevelThickness: .0028, bevelSize: .006, bevelSegments: 1, curveSegments: 1 });
-    bg.translate(0, L.BLADE0, -.002);
-    add(bg, M.steel);
-    add(new THREE.BoxGeometry(.2, .018, .022), M.steel, 0, L.GUARD, 0);                          // cross-guard
-    for (const s of [-1, 1]) add(new THREE.SphereGeometry(.013, 10, 8), M.steel, s * .1, L.GUARD, 0);
-    add(new THREE.CylinderGeometry(.0145, .016, L.GRIP1 - L.GRIP0, 12), M.leather, 0, (L.GRIP0 + L.GRIP1) / 2, 0);   // grip
-    for (let k = 0; k < 7; k++) { const r = add(new THREE.TorusGeometry(.0158, .0018, 4, 14), M.leather, 0, L.GRIP0 + .015 + k * .026, 0); r.rotation.x = Math.PI / 2; }
-    add(new THREE.SphereGeometry(.026, 16, 12), M.steel, 0, L.POMMEL, 0);                         // pommel
-  }
+  KIT.sword(obj, M, L);
   // the scabbard lives on the torso; the sword slides into it
   const scab = new THREE.Group(); scene.add(scab);
-  const MOUNT = { a: new V3(-.235, -.44, .17), b: new V3(.15, .205, .17) };   // torso frame: tip end at the left hip, mouth over the right shoulder
+  const MOUNT = { a: new V3(-.42, -.285, .175), b: new V3(.168, .243, .175) };   // torso frame: tip end at the left hip, mouth over the right shoulder
   {
     const dir = MOUNT.b.clone().sub(MOUNT.a), len = dir.length(); dir.normalize();
     const g = new THREE.Group(); g.position.copy(MOUNT.a); g.quaternion.setFromUnitVectors(new V3(0, 1, 0), dir); scab.add(g);
-    const sc = new THREE.Mesh(new THREE.CylinderGeometry(.026, .021, len, 14), M.leather); sc.position.y = len / 2; sc.scale.z = .5; sc.castShadow = true; g.add(sc);
-    const ch = new THREE.Mesh(new THREE.ConeGeometry(.021, .05, 14), M.steel); ch.rotation.x = Math.PI; ch.position.y = -.02; ch.scale.z = .5; g.add(ch);
-    const lk = new THREE.Mesh(new THREE.CylinderGeometry(.029, .029, .035, 14), M.iron); lk.position.y = len - .015; lk.scale.z = .6; g.add(lk);
-    // the strap that holds it, from the baldric
-    for (const t of [.3, .75]) { const r = new THREE.Mesh(new THREE.TorusGeometry(.03, .005, 4, 14), M.leather); r.position.y = len * t; r.rotation.x = Math.PI / 2; r.scale.y = .55; g.add(r); }
+    KIT.scabbard(g, M, len);
   }
 
   MONKEY.bake(obj); MONKEY.bake(scab);   // draw the sword and scabbard as one mesh per material
@@ -90,7 +73,7 @@ function makeSword(scene, renderer, phys, opts) {
     const zBack = new V3(0, 0, 1).applyQuaternion(torsoQuat);
     const x = new V3().crossVectors(y, zBack).normalize(), z = new V3().crossVectors(x, y);
     outQ.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-    outP.copy(b).addScaledVector(up, -L.GUARD + .02);              // the guard rests on the mouth
+    outP.copy(b).addScaledVector(up, L.GUARD + .012);              // the guard rests on the mouth
     return { a, b };
   }
   const gripWorld = (y, out) => (out || new V3()).set(0, y, 0).applyQuaternion(S.quat).add(S.pos);
@@ -166,7 +149,7 @@ function makeSword(scene, renderer, phys, opts) {
      the velocity drive then runs before every physics slice. */
   const tq = new Q(), tp = new V3();
   let curTargets = [null, null];
-  function drive(targets) { curTargets = targets; }
+  function drive(targets) { curTargets = targets; phys.boost = inWorld && S.speed > 4; }   // (a fast blade is stepped twice as finely, so it can't jump over a rail or a limb)
   phys.before.push(h => applyDrive(curTargets, h));
   function applyDrive(targets, h) {
     if (S.state !== 'held') return;

@@ -61,7 +61,7 @@ function makeFX(o) {
     if (vn > 3.2) ps.spawn('fluff', ev.pos, { count: 2 + 8 * I, dir: out, spread: 1.2, speed: [.2, 1 + I], size: [.002, .006], colors: pal.fluff, jitter: .02 });
     if (ev.b.obj) ch.mark(ev.b.obj, ev.pos, tg.clone().normalize().multiplyScalar(1.2), .035 + .05 * I, 2, .8, 0);
   }
-  function swordOnWorld(ev) {
+  function swordOnWorld(ev, loose) {
     const vn = ev.normalSpeed, I = ev.intensity, mat = ev.b.mat; if (vn < 1.2) return;
     const n = ev.normal.clone().negate(), tg = tangent(ev.relVel, n, new V3()), ts = tg.length();
     const along = ts > .05 ? tg.clone().divideScalar(ts) : null;
@@ -69,15 +69,15 @@ function makeFX(o) {
     if (isHard(mat)) {
       if (ev.speed > 2.2) ps.spawn('spark', ev.pos, { count: 4 + 22 * I, dir, spread: .9, speed: [1, 2.5 + 4 * I], size: [.0004, .001], colors: pal.spark, min: 2 });
       ps.spawn('grit', ev.pos, { count: 1 + 5 * I, dir: n, spread: 1, speed: [.4, 1.5], size: [.0008, .0025], colors: pal.grit });
-      env.add(3, ev.pos, n, along, .03 + .16 * I + ts * .02, .005 + .004 * I, mat, .8, ps.camPos);
+      if (!loose) env.add(3, ev.pos, n, along, .03 + .16 * I + ts * .02, .005 + .004 * I, mat, .8, ps.camPos);
     } else if (mat === 'wood') {
       ps.spawn('splinter', ev.pos, { count: 2 + 10 * I, dir: n, spread: 1, speed: [.5, 1.6 + 2 * I], size: [.0008, .0022], colors: pal.splinter });
-      env.add(4, ev.pos, n, along, .025 + .1 * I, .006 + .004 * I, mat, .85, ps.camPos);
+      if (!loose) env.add(4, ev.pos, n, along, .025 + .1 * I, .006 + .004 * I, mat, .85, ps.camPos);
     } else {
       ps.spawn('dust', ev.pos, { count: 4 + 16 * I, dir: n, spread: 1.2, speed: [.2, .8 + I], size: [.0015, .0045], colors: pal.dust[mat] || pal.dust.dirt });
       if (ev.a.obj) ch.mark(ev.a.obj, ev.pos, null, .03, 1, .7, 0);
     }
-    transfer(ev.a.obj, ev.pos, n, tg, mat, .6);
+    if (!loose) transfer(ev.a.obj, ev.pos, n, tg, mat, .6);
   }
   function dummyOnWorld(ev) {
     const vn = ev.normalSpeed, I = ev.intensity, mat = ev.b.mat; if (vn < .9) return;
@@ -228,7 +228,9 @@ function makeFX(o) {
     const A = ev.a.kind, B = ev.b.kind;
     if (A === 'sword' && B === 'dummy') swordOnDummy(ev);
     else if (A === 'sword' && B === 'static') swordOnWorld(ev);
+    else if (A === 'sword' && B === 'prop') swordOnWorld(ev, true);
     else if (A === 'dummy' && B === 'static') dummyOnWorld(ev);
+    else if ((A === 'prop' && B === 'static') || (A === 'static' && B === 'prop')) { if (ev.normalSpeed > .9) ps.spawn('dust', ev.pos, { count: 2 + 9 * ev.intensity, dir: t.up, spread: 1.3, speed: [.15, .4 + ev.intensity], size: [.0015, .0045], colors: pal.dust.dirt, jitter: .02 }); }
     else if (A === 'dummy' && B === 'hand') handOnDummy(ev);
   });
 

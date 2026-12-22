@@ -99,7 +99,7 @@ function buildArena(scene, PH, renderer) {
     iron: std({ color: 0x2b2a28, roughness: .5, metalness: .6 }),
     dark: std({ color: 0x0d0b0a, roughness: 1 }),
     grass: std({ map: grassT, alphaTest: .45, side: THREE.DoubleSide, roughness: 1 }),
-    stone: std({ color: 0x4f483f, roughness: .95, flatShading: true }),
+    stone: std({ color: 0x857a6b, roughness: .95, flatShading: true }),
     hill: std({ color: 0x6f7d4c, roughness: 1, vertexColors: true }),
     shield: std({ map: shieldT, alphaTest: .5, roughness: .7 }),
     banners: BANNERS.map(t => std({ map: t, normalMap: weaveN, normalScale: new THREE.Vector2(.6, .6), alphaTest: .5, side: THREE.DoubleSide, roughness: .92 })),
@@ -474,13 +474,7 @@ function buildArena(scene, PH, renderer) {
 
   /* ---------- clutter: barrels, a weapon rack, a trestle bench ---------- */
   function barrel(x, z, yaw) {
-    const g = new THREE.CylinderGeometry(.3, .3, .86, 16, 4); const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const y = p.getY(i), k = 1 + .14 * (1 - Math.pow(y / .43, 2)); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
-    g.computeVertexNormals();
-    { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2, uv.getY(i) * .9); }
-    put(g, MAT.woodV, mtx(x, .43, z, 0, yaw, 0));
-    for (const y of [.12, .74]) put(new THREE.TorusGeometry(.315, .015, 4, 20).rotateX(Math.PI / 2), MAT.iron, mtx(x, y, z));
-    for (const y of [.33, .53]) put(new THREE.TorusGeometry(.34, .015, 4, 20).rotateX(Math.PI / 2), MAT.iron, mtx(x, y, z));
+    const b = KIT.barrel(), m = mtx(x, 0, z, 0, yaw, 0); for (const g of b.wood) put(g, MAT.woodV, m); for (const g of b.iron) put(g, MAT.iron, m);
     PH.cylinder(x, 0, z, .33, .86, 'wood');
   }
   barrel(-1.7, Z - 1.1, 0); barrel(-2.45, Z - .95, 1); barrel(-2.05, Z - 1.7, 2);
@@ -523,8 +517,8 @@ function buildArena(scene, PH, renderer) {
     let x, z;
     if (rand() < .6) { const s = SIDES[(rand() * 4) | 0], p = new V3(rnd(-s.L / 2, s.L / 2), 0, rnd(.6, 2.4)).applyMatrix4(s.f); x = p.x; z = p.z; }
     else { x = rnd(-X + .7, X - .7); z = rnd(-Z + .7, Z - .7); }
-    const s = rand() < .85 ? rnd(.02, .055) : rnd(.06, .1), g = new THREE.DodecahedronGeometry(s, 0);
-    put(g, MAT.stone, mtx(x, s * .35, z, rnd(0, 3), rnd(0, 3), rnd(0, 3), rnd(.8, 1.4), rnd(.5, .8), 1));
+    const s = rand() < .85 ? rnd(.02, .055) : rnd(.06, .1), g = KIT.stone(s, s > .055 ? 1 : 0, rand);
+    put(g, MAT.stone, mtx(x, s * .3, z, rnd(0, 3), rnd(0, 3), rnd(0, 3), rnd(.8, 1.4), rnd(.5, .8), 1));
   }
   flush();
 
@@ -547,6 +541,7 @@ function buildArena(scene, PH, renderer) {
     out.smoke = puffs;
   }
 
+  out.MAT = MAT;
   out.bounds = { X, Z, FX, FZ };
   out.spawn = [{ x: 0, z: .4, h: 0 }, { x: -1.6, z: .7, h: .5 }, { x: 1.6, z: .3, h: -.5 }, { x: 1.2, z: -1.4, h: 2.6 }, { x: -1.5, z: -1.5, h: 2.0 }];
   return out;

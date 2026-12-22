@@ -37,16 +37,15 @@ function makeDummy(scene, renderer, phys, opts) {
   }
   function addPiece(obj, name, mass, kinematic) {
     const box = SLICER.localBox(obj); obj.userData.box = box;
-    const size = new V3(); box.getSize(size); const c = new V3(); box.getCenter(c);
     const body = new C.Body({ mass: kinematic ? 0 : mass, type: kinematic ? C.Body.KINEMATIC : C.Body.DYNAMIC,
-      collisionFilterGroup: phys.G.DUMMY, collisionFilterMask: phys.G.STATIC | phys.G.SWORD | phys.G.HAND | phys.G.DUMMY | phys.G.PIECE, linearDamping: .08, angularDamping: .2, sleepSpeedLimit: .06, sleepTimeLimit: 1.2 });
-    if (name === 'head' && !obj.userData.section) body.addShape(new C.Sphere(.15), new C.Vec3(0, .0, .005));   // round, so it rolls
-    else body.addShape(new C.Box(new C.Vec3(Math.max(.012, size.x / 2), Math.max(.012, size.y / 2), Math.max(.012, size.z / 2))), new C.Vec3(c.x, c.y, c.z));
+      collisionFilterGroup: phys.G.DUMMY, collisionFilterMask: phys.G.STATIC | phys.G.SWORD | phys.G.HAND | phys.G.DUMMY | phys.G.PIECE, linearDamping: .08, angularDamping: .2, sleepSpeedLimit: .25, sleepTimeLimit: .7 });
+    phys.shape(body, obj, box, obj.userData.key && kinematic ? name : null);   // balls that follow the part's real outline
     body.position.set(obj.position.x, obj.position.y, obj.position.z); body.quaternion.set(obj.quaternion.x, obj.quaternion.y, obj.quaternion.z, obj.quaternion.w);
     body.fx = { kind: 'dummy', mat: 'cloth', obj };   // for the impact effects
     const p = { obj, name, body, mass, born: performance.now() };
     obj.userData.piece = p;
     body.addEventListener('collide', e => onHit(p, e));
+    if (!kinematic) body.angularDamping = .32;                // (balls would roll for ever)
     phys.W.addBody(body);
     pieces.push(p);
     return p;
@@ -58,7 +57,7 @@ function makeDummy(scene, renderer, phys, opts) {
     const k = pieces.indexOf(p); if (k >= 0) pieces.splice(k, 1);
   }
   function reset() {
-    for (const j of joints) phys.W.removeConstraint(j.c);
+    for (const j of joints.slice()) unjoint(j);
     for (const p of pieces.slice()) removePiece(p);
     scene.remove(mk.root);
     build();
@@ -128,7 +127,7 @@ function makeDummy(scene, renderer, phys, opts) {
     // joints between the parts that are still whole
     for (const [pa, ch, at, key] of JOINTS) {
       const A = pieces.find(p => p.obj === mk.P[pa]), B = pieces.find(p => p.obj === mk.P[ch]);
-      if (A && B) joint(A, B, at().applyMatrix4(A.obj.matrixWorld), key);
+      if (A && B) joint(A, B, at().applyMatrix4(A.obj.matrixWorld), key, limitFor(key, A.obj, B.obj));
     }
     const tl = pieces.find(p => p.obj === mk.P.torsoL), tr = pieces.find(p => p.obj === mk.P.torsoR);
     // it goes over the way it was pushed (or the way it was leaning): a legless body on its hem would otherwise just sit
@@ -140,14 +139,26 @@ function makeDummy(scene, renderer, phys, opts) {
     }
     if (tl && tr) { const c = new C.LockConstraint(tl.body, tr.body); c.collideConnected = false; phys.W.addConstraint(c); joints.push({ c, a: tl, b: tr, at: tl.obj.position.clone(), lock: true }); }
   }
-  function joint(A, B, worldPt, key) {
+  /* How far each joint bends. Shoulders swing wide about where the arm hung; an elbow bends one way only (the way it is
+     bent now), from straight to folded; wrists and the neck a little either way. */
+  function limitFor(key, a, b) {
+    const qa = a.quaternion.clone().invert(), up = new V3(0, 1, 0), rest = up.clone().applyQuaternion(b.quaternion).applyQuaternion(qa).normalize();
+    if (/^neck/.test(key)) return { a: rest, b: up, max: .8, rub: 5 };
+    if (/^sh/.test(key)) return { a: rest, b: up, max: 1.65, rub: 2.5 };
+    if (/^wr/.test(key)) return { a: rest, b: up, max: 1.05, rub: 4 };
+    const n = up.clone().cross(rest); if (n.lengthSq() < .003) return { a: up.clone(), b: up, max: 1.5, rub: 3 };
+    return { a: up.clone().applyAxisAngle(n.normalize(), 1.17), b: up, max: 1.25, rub: 3 };   // from 5 degrees past straight to folded
+  }
+  // take a joint apart
+  function unjoint(j) { phys.W.removeConstraint(j.c); if (j.limit) phys.limits.delete(j.limit); const k = joints.indexOf(j); if (k >= 0) joints.splice(k, 1); }
+  function joint(A, B, worldPt, key, lim) {
     A.obj.updateMatrixWorld(true); B.obj.updateMatrixWorld(true);
     const la = worldPt.clone().applyMatrix4(new THREE.Matrix4().copy(A.obj.matrixWorld).invert());
     const lb = worldPt.clone().applyMatrix4(new THREE.Matrix4().copy(B.obj.matrixWorld).invert());
     const c = new C.PointToPointConstraint(A.body, new C.Vec3(la.x, la.y, la.z), B.body, new C.Vec3(lb.x, lb.y, lb.z), 400);
     c.collideConnected = false;
     phys.W.addConstraint(c);
-    const j = { c, a: A, b: B, key };
+    const j = { c, a: A, b: B, key, lim }; if (lim) phys.limits.add(j.limit = Object.assign({ A: A.body, B: B.body }, lim));
     joints.push(j);
     return j;
   }
@@ -175,7 +186,7 @@ function makeDummy(scene, renderer, phys, opts) {
       const all = [...r, ...r2].map(o => o.userData.piece).filter(q => q && pieces.includes(q)), top = q => { const c = new V3(); q.obj.userData.box.getCenter(c); return plane.distanceToPoint(c.applyMatrix4(q.obj.matrixWorld)) * Math.sign(plane.normal.y || 1) > 0; };
       if (Math.abs(plane.normal.y) > .4) for (const q of all) { const k = top(q) ? 1 : -.35, b = q.body; b.velocity.x += h.x * 1.9 * k; b.velocity.z += h.z * 1.9 * k; b.velocity.y += k > 0 ? .5 : 0; b.angularVelocity.x += h.z * 5 * k; b.angularVelocity.z += -h.x * 5 * k; b.wakeUp(); } }
     // rejoin left to right above and below the cut
-    for (const j of joints.filter(j => j.lock)) { const n = [j.a, j.b].map(q => q.obj); if ([...r, ...r2].some(o => n.includes(o))) { phys.W.removeConstraint(j.c); joints.splice(joints.indexOf(j), 1); } }
+    for (const j of joints.filter(j => j.lock)) { const n = [j.a, j.b].map(q => q.obj); if ([...r, ...r2].some(o => n.includes(o))) unjoint(j); }
     const at = o => { const c = new V3(); o.userData.box.getCenter(c); return plane.distanceToPoint(c.applyMatrix4(o.matrixWorld)) >= 0; };
     for (const o of r) { const m = r2.find(q => at(q) === at(o)), A = o.userData.piece, B = m && m.userData.piece; if (!A || !B || !pieces.includes(A) || !pieces.includes(B)) continue; const c = new C.LockConstraint(A.body, B.body); c.collideConnected = false; phys.W.addConstraint(c); joints.push({ c, a: A, b: B, lock: true }); }
     return r;
@@ -209,12 +220,12 @@ function makeDummy(scene, renderer, phys, opts) {
     op.body.velocity.vadd(new C.Vec3(-n.x * sep * sgnK + dir.x * speed * .15, -n.y * sep * sgnK + dir.y * speed * .15, -n.z * sep * sgnK + dir.z * speed * .15), op.body.velocity);
     // re-attach each joint to whichever side holds its point
     for (const { j, at } of mine) {
-      phys.W.removeConstraint(j.c); joints.splice(joints.indexOf(j), 1);
+      unjoint(j);
       const side = plane.distanceToPoint(at) >= 0 ? (keepPos ? kp : op) : (keepPos ? op : kp);
       const other = j.a === p ? j.b : j.a;
       if (!pieces.includes(other)) continue;
       if (j.lock) { const c = new C.LockConstraint(side.body, other.body); c.collideConnected = false; phys.W.addConstraint(c); joints.push({ c, a: side, b: other, lock: true }); }
-      else joint(j.a === p ? side : other, j.a === p ? other : side, at, j.key);
+      else joint(j.a === p ? side : other, j.a === p ? other : side, at, j.key, j.lim);
     }
     const mid = new V3(); (part.userData.box || SLICER.localBox(part)).getCenter(mid); mid.applyMatrix4(part.matrixWorld);
     events.push({ cut: p.name, pos: plane.projectPoint(mid, new V3()), normal: plane.normal.clone(), from: part, objs: [kp.obj, op.obj], bodies: [kp.body, op.body], dir: dir ? dir.clone() : new V3(), speed: speed || 3 });
@@ -357,12 +368,31 @@ function makeDummy(scene, renderer, phys, opts) {
   function postStep() {
     if (mode === 'stand') return;
     const now = performance.now();
+    // a sleeping part holds what's joined to it like a nail: if one end of a joint is moving, the other wakes too
+    for (const j of joints) { const a = j.a.body, b = j.b.body, sa = a.sleepState === 2; if (sa !== (b.sleepState === 2)) { const m = sa ? b : a; if (m.velocity.norm2() + m.angularVelocity.norm2() * .05 > .04) (sa ? a : b).wakeUp(); } }
     for (const p of pieces) {
       if (p.ghost && now > p.ghost && !p.lodged) { p.body.collisionFilterMask |= phys.G.SWORD | phys.G.DUMMY; p.ghost = 0; }
       p.obj.position.set(p.body.position.x, p.body.position.y, p.body.position.z);
       p.obj.quaternion.set(p.body.quaternion.x, p.body.quaternion.y, p.body.quaternion.z, p.body.quaternion.w);
       if (p.body.position.y < -20) { removePiece(p); }
     }
+  }
+  /* A ball (your hand, your body) against the standing dummy: it's held up by its balance, not by the physics engine, so
+     this is worked out here. Moves pos out to the surface and pushes the dummy: steadily while you lean on it, and with
+     a blow's worth of momentum when you hit it. Returns the contact ({ n, pen, part, speed, hit }) or null. */
+  const presses = new Map();
+  function press(id, pos, r, vel, dt, mass) {
+    let best = null, deep = null, far = 0; const q = new Q(), c = new V3();
+    if (mode === 'stand') for (let k = 0; k < 3; k++) { best = null; for (const p of pieces) { const b = p.body; q.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+      b.shapes.forEach((s, k) => { if (!s.radius) return; const o = b.shapeOffsets[k]; c.set(o.x, o.y, o.z).applyQuaternion(q); c.x += b.position.x; c.y += b.position.y; c.z += b.position.z; const d = c.distanceTo(pos), pen = r + s.radius - d; if (pen > 0 && (!best || pen > best.pen)) best = { pen, part: p.name, obj: p.obj, n: pos.clone().sub(c).normalize() }; }); }
+      if (!best) break; far += best.pen; pos.addScaledVector(best.n, best.pen); deep = deep || best; }   // (out of one ball may be into the next)
+    best = deep; if (!best) { presses.delete(id); return null; } best.pen = far;
+    const into = Math.max(0, -vel.dot(best.n)), J = best.n.clone().multiplyScalar(-Math.min(id === 'body' ? 300 : 170, best.pen * 1100) * dt), first = !presses.has(id); best.speed = into; best.hit = first && into > .7;
+    if (best.hit) J.addScaledVector(best.n, -Math.min(9, into) * (mass || 1.6));
+    presses.set(id, 1);
+    const l = J.applyQuaternion(yawQ.clone().invert()).divideScalar(8); bal.v.x += l.x; bal.v.z += l.z; bal.tv.x += l.z * 2.5; bal.tv.z -= l.x * 2.5;
+    if (best.hit) events.push({ part: best.part, speed: into, pos: pos.clone(), hand: true });
+    return best;
   }
   // a shove (desktop E, or a test): an impulse at a point
   function shove(point, impulse) {
@@ -376,5 +406,5 @@ function makeDummy(scene, renderer, phys, opts) {
     if (best) best.body.applyImpulse(new C.Vec3(impulse.x, impulse.y, impulse.z), new C.Vec3(point.x, point.y, point.z));
   }
   build();
-  return { preStep, postStep, cut, wound, stab, pieceOf, ghostSword, setView, get view() { return view; }, get blood() { return blood; }, cutTargets, partOfBody, reset, shove, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
+  return { preStep, postStep, cut, wound, stab, pieceOf, ghostSword, setView, get view() { return view; }, get blood() { return blood; }, cutTargets, partOfBody, reset, shove, press, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
 }
