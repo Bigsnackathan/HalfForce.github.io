@@ -174,26 +174,61 @@ function makeDummy(scene, renderer, phys, opts) {
   function cutTargets() { return pieces.filter(p => !p.soft).map(p => p.obj).filter(o => { const s = new V3(); o.userData.box.getSize(s); return s.length() > .07; }); }
   /* part: one of cutTargets(); plane: world plane of the stroke; dir: the blade's direction of travel.
      Returns the two new pieces' objects, or null if the plane missed. */
-  function cut(part, plane, dir, speed) {
+  function cut(part, plane, dir, speed, quiet) {
     // the two halves of the torso are one body to a sword: a stroke that goes through one goes through both
     const p0 = part.userData.piece, L0 = p0 && joints.find(j => j.lock && (j.a === p0 || j.b === p0)) || (mode === 'stand' && p0 && /^torso[LR]$/.test(p0.name) ? { a: p0, b: pieces.find(q => q.name === (p0.name === 'torsoL' ? 'torsoR' : 'torsoL')) } : null);
-    const mate = L0 && (L0.a === p0 ? L0.b : L0.a), r = cutOne(part, plane, dir, speed);
+    const mate = L0 && (L0.a === p0 ? L0.b : L0.a), r = cutOne(part, plane, dir, speed, quiet);
     if (!r || !mate || !pieces.includes(mate)) return r;
-    const r2 = cutOne(mate.obj, plane, dir, speed);
+    const r2 = cutOne(mate.obj, plane, dir, speed, quiet);
     if (!r2) { open(mate); return r; }                     // it missed the other half: what was the join can now be seen into
     // cut in two: the top slides off along the stroke and topples, the bottom is knocked the other way
     { const h = dir.clone(); h.y = 0; if (h.lengthSq() < .04) h.set(plane.normal.x, 0, plane.normal.z); if (h.lengthSq() < .01) h.set(1, 0, 0); h.normalize();
       const all = [...r, ...r2].map(o => o.userData.piece).filter(q => q && pieces.includes(q)), top = q => { const c = new V3(); q.obj.userData.box.getCenter(c); return plane.distanceToPoint(c.applyMatrix4(q.obj.matrixWorld)) * Math.sign(plane.normal.y || 1) > 0; };
-      if (Math.abs(plane.normal.y) > .4) for (const q of all) { const k = top(q) ? 1 : -.35, b = q.body; b.velocity.x += h.x * 1.9 * k; b.velocity.z += h.z * 1.9 * k; b.velocity.y += k > 0 ? .5 : 0; b.angularVelocity.x += h.z * 5 * k; b.angularVelocity.z += -h.x * 5 * k; b.wakeUp(); } }
+      if (!quiet && Math.abs(plane.normal.y) > .4) for (const q of all) { const k = top(q) ? 1 : -.35, b = q.body; b.velocity.x += h.x * 1.9 * k; b.velocity.z += h.z * 1.9 * k; b.velocity.y += k > 0 ? .5 : 0; b.angularVelocity.x += h.z * 5 * k; b.angularVelocity.z += -h.x * 5 * k; b.wakeUp(); } }
     // rejoin left to right above and below the cut
     for (const j of joints.filter(j => j.lock)) { const n = [j.a, j.b].map(q => q.obj); if ([...r, ...r2].some(o => n.includes(o))) unjoint(j); }
     const at = o => { const c = new V3(); o.userData.box.getCenter(c); return plane.distanceToPoint(c.applyMatrix4(o.matrixWorld)) >= 0; };
     for (const o of r) { const m = r2.find(q => at(q) === at(o)), A = o.userData.piece, B = m && m.userData.piece; if (!A || !B || !pieces.includes(A) || !pieces.includes(B)) continue; const c = new C.LockConstraint(A.body, B.body); c.collideConnected = false; phys.W.addConstraint(c); joints.push({ c, a: A, b: B, lock: true }); }
     return r;
   }
+  /* The head is being pulled off: tear the neck through at the collar. What's left of the neck stays on the head (and
+     becomes part of it), the spine and its cord leave the body (rip.js draws them coming out). Returns where, in the
+     body's own frame, and the two pieces, or null if the head isn't on a body. */
+  function tearHead() {
+    const head = pieces.find(p => p.name === 'head'); if (!head) return null; if (mode === 'stand') toRagdoll(new V3(0, 0, 0)); limp = null;
+    const j = joints.find(j => /^neck/.test(j.key || '') && (j.a === head || j.b === head)); if (!j) return null;
+    const T0 = j.a === head ? j.b : j.a, Y = .222; if (!/^torso/.test(T0.name) || !T0.obj.userData.src) return null;
+    T0.obj.updateMatrixWorld(true); const pl = new THREE.Plane(new V3(0, 1, 0), -Y).applyMatrix4(T0.obj.matrixWorld), from = events.length;
+    if (!cut(T0.obj, pl, pl.normal.clone(), 1, true)) return null;
+    const necks = joints.filter(j => /^neck/.test(j.key || '') && (j.a === head || j.b === head)).map(j => j.a === head ? j.b : j.a), gone = new Set(necks.map(p => p.obj));
+    head.obj.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(head.obj.matrixWorld).invert(), U = head.obj.userData, v = new V3(), box = new THREE.Box3(), add = [];
+    for (const n of necks) {
+      n.obj.updateMatrixWorld(true); const m = inv.clone().multiply(n.obj.matrixWorld);
+      for (const o of n.obj.userData.src) {
+        const pos = o.g.pos.slice(), nrm = o.g.nrm.slice(); if (o.name === 'muscle' && !o.isCap) for (let i = 0; i < pos.length; i += 3) if (pos[i + 1] < Y + .02) box.expandByPoint(v.set(pos[i], pos[i + 1], pos[i + 2]));
+        for (let i = 0; i < pos.length; i += 3) { v.set(pos[i], pos[i + 1], pos[i + 2]).applyMatrix4(m); pos[i] = v.x; pos[i + 1] = v.y; pos[i + 2] = v.z; v.set(nrm[i], nrm[i + 1], nrm[i + 2]).transformDirection(m); nrm[i] = v.x; nrm[i + 1] = v.y; nrm[i + 2] = v.z; }
+        add.push(Object.assign({}, o, { name: 'neck-' + o.name + (n === necks[0] ? '' : '2'), g: Object.assign({}, o.g, { pos, nrm }) }));
+      }
+      for (const k of joints.filter(k => k.a === n || k.b === n)) unjoint(k); removePiece(n);
+    }
+    U.src = U.src.concat(add); if (U.whole) U.whole = U.whole.concat(add); U.key = null; U.open = true; MONKEY.dress(head.obj); U.box = SLICER.localBox(head.obj); events.push({ redress: 'head', obj: head.obj });
+    for (const e of events.slice(from)) if (e.cut && e.objs) e.objs = e.objs.map(o => gone.has(o) ? null : o);
+    // the body no longer has a spine: the strip of bone down the middle comes out of each half
+    for (const p of pieces.filter(p => /^torso[LR]$/.test(p.name))) {
+      const W = p.obj.userData, sd = p.name === 'torsoL' ? -1 : 1; if (!W.src) continue;
+      const strip = L => { const bones = L.filter(o => o.name === 'bones' && !o.isCap); if (!bones.length) return L; const r = SLICER.sliceSolids(bones, new THREE.Plane(new V3(sd, 0, 0), -.024)); if (!r) return L; const keep = [...r.pos, ...r.neg].filter(o => { let x = 0; for (let i = 0; i < o.g.pos.length; i += 3) x += o.g.pos[i]; return Math.abs(x / (o.g.pos.length / 3)) > .024 - 1e-3 && x * sd > 0; }); return L.filter(o => o.name !== 'bones' && o.name !== 'cord').concat(keep); };
+      W.src = strip(W.src); if (W.whole) W.whole = strip(W.whole); W.key = null; W.open = true; MONKEY.dress(p.obj); events.push({ redress: p.name, obj: p.obj });
+    }
+    const torso = pieces.find(p => p.name === T0.name), s = box.getSize(new V3()), full = necks.length > 1; if (!torso) return null;
+    return { head, torso, torsoName: T0.name, centre: new V3(full ? 0 : (box.min.x + box.max.x) / 2, Y, (box.min.z + box.max.z) / 2), rx: full ? s.x / 2 : s.x / 2, rz: s.z / 2, spineZ: .04 };
+  }
+  function topple() { const a = Math.random() * 6.283; limp = { dir: new V3(Math.cos(a), 0, Math.sin(a)), t: 5, hard: 2 };
+    for (const p of pieces) if (/^torso/.test(p.name)) { const b = p.body; b.wakeUp(); b.applyImpulse(new C.Vec3(limp.dir.x * p.mass * 1.5, 0, limp.dir.z * p.mass * 1.5), new C.Vec3(b.position.x, b.position.y + .28, b.position.z)); } }
+  // someone has hold of the standing dummy: it leans after the hand, and comes down if it's hauled far enough
+  function tug(e, dt) { if (mode !== 'stand') return; if (e.length() > .3) { toRagdoll(e.clone().normalize()); return; } const l = e.clone().multiplyScalar(560 * dt).applyQuaternion(yawQ.clone().invert()).divideScalar(8); bal.v.x += l.x; bal.v.z += l.z; bal.tv.x += l.z * 2; bal.tv.z -= l.x * 2; }
   // a whole piece whose inside has come into view (the other torso half was cut away)
   function open(p) { const U = p.obj.userData; if (U.open || !U.src) return; U.open = true; MONKEY.dress(p.obj); events.push({ redress: p.name, obj: p.obj }); }
-  function cutOne(part, plane, dir, speed) {
+  function cutOne(part, plane, dir, speed, quiet) {
     const p = part.userData.piece; if (!p || !pieces.includes(p)) return null;   // (a piece the budget already removed)
     if (mode === 'stand') { toRagdoll(dir); }
     const res = SLICER.slicePart(part, plane);
@@ -215,7 +250,7 @@ function makeDummy(scene, renderer, phys, opts) {
       np.body.collisionFilterMask &= ~phys.G.SWORD; np.ghost = performance.now() + 170;
     }
     // push the halves apart a little along the cut normal, and the far side along the blade's path
-    const n = plane.normal, sgnK = keepPos ? 1 : -1, sep = 1.1;
+    const n = plane.normal, sgnK = keepPos ? 1 : -1, sep = quiet ? 0 : 1.1;
     kp.body.velocity.vadd(new C.Vec3(n.x * sep * sgnK * .4, n.y * sep * sgnK * .4, n.z * sep * sgnK * .4), kp.body.velocity);
     op.body.velocity.vadd(new C.Vec3(-n.x * sep * sgnK + dir.x * speed * .15, -n.y * sep * sgnK + dir.y * speed * .15, -n.z * sep * sgnK + dir.z * speed * .15), op.body.velocity);
     // re-attach each joint to whichever side holds its point
@@ -230,7 +265,7 @@ function makeDummy(scene, renderer, phys, opts) {
     const mid = new V3(); (part.userData.box || SLICER.localBox(part)).getCenter(mid); mid.applyMatrix4(part.matrixWorld);
     events.push({ cut: p.name, pos: plane.projectPoint(mid, new V3()), normal: plane.normal.clone(), from: part, objs: [kp.obj, op.obj], bodies: [kp.body, op.body], dir: dir ? dir.clone() : new V3(), speed: speed || 3 });
     events[events.length - 1].arteries = [kp.obj, op.obj].map(o => o.userData.arteries || []);
-    if (/^(torso|head)/.test(p.name)) { scene.updateMatrixWorld(); spill(kp.obj, plane, dir || new V3()); spill(op.obj, plane, dir || new V3()); }
+    if (!quiet && /^(torso|head)/.test(p.name)) { scene.updateMatrixWorld(); spill(kp.obj, plane, dir || new V3()); spill(op.obj, plane, dir || new V3()); }
     budget();
     return [kp.obj, op.obj];
   }
@@ -361,7 +396,7 @@ function makeDummy(scene, renderer, phys, opts) {
     watch = watchPos || null;
     if (mode === 'rag' && limp && (limp.t -= dt) > 0) for (const p of pieces) {
       if (!/^torso/.test(p.name) || p.soft) continue; const q = p.body.quaternion, up = new V3(0, 1, 0).applyQuaternion(new Q(q.x, q.y, q.z, q.w)); if (up.y < .5) continue;
-      const w = p.body.angularVelocity, k = 9 * dt; w.x += limp.dir.z * k; w.z -= limp.dir.x * k; p.body.velocity.x += limp.dir.x * dt * 2.5; p.body.velocity.z += limp.dir.z * dt * 2.5; p.body.wakeUp();
+      const w = p.body.angularVelocity, k = 9 * dt * (limp.hard || 1); w.x += limp.dir.z * k; w.z -= limp.dir.x * k; p.body.velocity.x += limp.dir.x * dt * 2.5; p.body.velocity.z += limp.dir.z * dt * 2.5; p.body.wakeUp();
     }
     if (mode === 'stand') { stand(dt); for (const p of pieces) { p.obj.updateMatrixWorld(true); syncBody(p, dt); } }
   }
@@ -406,5 +441,5 @@ function makeDummy(scene, renderer, phys, opts) {
     if (best) best.body.applyImpulse(new C.Vec3(impulse.x, impulse.y, impulse.z), new C.Vec3(point.x, point.y, point.z));
   }
   build();
-  return { preStep, postStep, cut, wound, stab, pieceOf, ghostSword, setView, get view() { return view; }, get blood() { return blood; }, cutTargets, partOfBody, reset, shove, press, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
+  return { preStep, postStep, cut, wound, stab, pieceOf, ghostSword, setView, get view() { return view; }, get blood() { return blood; }, cutTargets, partOfBody, reset, shove, press, tug, tearHead, topple, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
 }

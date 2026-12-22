@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.9.0';
+  const VERSION = '0.10.0';
   const TEST = location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -169,7 +169,7 @@
       if (!down && props.held[i]) props.release(i);
       if (!down && was && holds) sword.release(i, avatar.torsoPos, avatar.torsoQuat);
       // reset the dummy with X (left controller)
-      if (i === 0 && c.gp.buttons[4] && c.gp.buttons[4].pressed && !xWas) dummy.reset();
+      if (i === 0 && c.gp.buttons[4] && c.gp.buttons[4].pressed && !xWas) { dummy.reset(); rip.clear(); }
       if (i === 0) xWas = !!(c.gp.buttons[4] && c.gp.buttons[4].pressed);
       // Y (left controller): look under the dummy's clothes
       if (i === 0) { const y = !!(c.gp.buttons[5] && c.gp.buttons[5].pressed); if (y && !yWas) { dummy.setView(dummy.view + 1); buzz(c, .3, 30); } yWas = y; }
@@ -264,6 +264,11 @@
   const dummy = makeDummy(scene, renderer, phys, { pos: DUMMY_AT, yaw: 0 });
   const gait = makeGait(world);
   const props = makeProps(scene, phys, dummy, map.MAT);
+  const rip = makeRip(scene, phys, dummy, props, ev => {   // pulling the head off
+    fx.emit(Object.assign({ type: 'rip' }, ev, { kind: ev.kind }));
+    if (ev.kind === 'snap') wetFX(.35, 700, .07); else if (ev.kind === 'pop') { wetFX(.6, 1500, .05); wetFX(.4, 320, .16); ripBuzz(.8, 30); } else if (ev.kind === 'tear') { wetFX(1, 420, .5); ripBuzz(1, 120); } else if (ev.kind === 'out') { wetFX(1.1, 520, .45); cutFX(.6); ripBuzz(1, 160); }
+  });
+  const ripBuzz = (v, ms) => { for (const c of ctrl) buzz(c, v, ms); };
   // your hands as physics bodies (VR), so they push the dummy and the pieces
   const handBodies = [0, 1].map(() => {
     const b = new CANNON.Body({ mass: 0, type: CANNON.Body.KINEMATIC, collisionFilterGroup: phys.G.HAND, collisionFilterMask: phys.G.DUMMY | phys.G.PIECE });
@@ -284,18 +289,35 @@
     b.position.set(p.x, p.y, p.z);
   }
   let bellT = 0;
-  function ring() { if (performance.now() - bellT < 1200) return; bellT = performance.now(); dummy.reset(); props.reset(); fx.cleanBodies(); chime(); bellV += 9; }
+  function ring() { if (performance.now() - bellT < 1200) return; bellT = performance.now(); dummy.reset(); props.reset(); rip.clear(); fx.cleanBodies(); chime(); bellV += 9; }
   function chime() { const a = actx; if (!a) return; for (const f of [880, 1320, 1760]) { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.12, a.currentTime); g.gain.exponentialRampToValueAtTime(.001, a.currentTime + 1.4); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 1.5); } }
   // desktop sword: F draws and sheathes, left click swings (a procedural cut: wind up, strike, recover)
   addEventListener('keydown', e => {
     if (!started) return;
+    if (e.code === 'KeyT') ripStart();
+    if (e.code === 'KeyG') { if (ripT && ripT.t < 3.3) return; ripT = null; }
     if (e.code === 'KeyG' && sword.S.state !== 'held') { if (props.held[1]) { const f = new V3(0, .12, -1).normalize().applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); props.release(1, f.multiplyScalar(Math.min(7.5, 26 / (props.held[1].body.mass + 2)))); } else { const d = new V3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); for (const r of [.5, .8, 1.1, 1.4]) if (props.grab(1, Object.assign(carryAt(), { pos: camera.position.clone().addScaledVector(d, r) }), .28, true)) break; } }
-    if (e.code === 'KeyF') { props.release(1); const was = sword.S.state; sword.desktopToggle(avatar.torsoPos, avatar.torsoQuat); if (sword.S.state === 'held' && was !== 'held') drawT = { t: 0, p: sword.S.pos.clone(), q: sword.S.quat.clone() }; }
+    if (e.code === 'KeyF') { ripT = null; props.release(0); props.release(1); const was = sword.S.state; sword.desktopToggle(avatar.torsoPos, avatar.torsoQuat); if (sword.S.state === 'held' && was !== 'held') drawT = { t: 0, p: sword.S.pos.clone(), q: sword.S.quat.clone() }; }
     if (e.code === 'KeyR') ring();
     if (e.code === 'KeyN') dummy.setView(dummy.view + 1);   // clothed, muscles, skeleton and organs, skeleton
     if (e.code === 'KeyE') { const f = new V3(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); const p = camera.position.clone().addScaledVector(f, .7); if (p.distanceTo(DUMMY_AT.clone().setY(.5)) < 1.2) dummy.shove(p, f.multiplyScalar(40)); }
   });
   el.addEventListener('mousedown', e => { if (started && e.button === 0 && sword.S.state === 'held') swingT = 0; });
+  /* Desktop: T takes the dummy by the head and the body and pulls them apart. */
+  let ripT = null;
+  function ripStart() {
+    const h = dummy.pieces.find(p => p.name === 'head'), b = dummy.pieces.find(p => /^torso[LR]$/.test(p.name)); if (!h || !b || ripT || rip.state || h.obj.position.distanceTo(camera.position) > 1.7) return;
+    if (sword.S.state === 'held') { swingT = -1; sword.desktopToggle(avatar.torsoPos, avatar.torsoQuat); } props.release(0); props.release(1);
+    const q = new THREE.Quaternion(), H = { pos: h.obj.position.clone(), quat: q }, B = { pos: b.obj.position.clone().add(new V3(0, .02, 0)), quat: q }, d = H.pos.clone().sub(B.pos).normalize().add(new V3(0, .9, 0)).normalize();
+    props.take(1, H, { item: h, prop: false }); props.take(0, B, { item: b, prop: false }); ripT = { t: 0, H, B, d, h0: H.pos.clone() };
+  }
+  function ripStep(dt) {
+    const r = ripT; if (!r) return false; if (!props.held[1]) { props.release(0); ripT = null; return false; }
+    r.t += dt; const u = Math.min(1, r.t / 2.9), far = .72 * (u * u * (3 - 2 * u)) + .012 * Math.sin(r.t * 23) * (1 - u) * Math.min(1, r.t * 3);
+    if (r.t < 3.3) { r.H.pos.copy(r.h0).addScaledVector(r.d, far); props.drive([r.B, r.H], dt); return true; }
+    if (props.held[0]) props.release(0);
+    const c = carryAt(), k = Math.min(1, (r.t - 3.3) / .7), e = k * k * (3 - 2 * k); c.pos.y += .22; props.drive([null, { pos: r.H.pos.clone().lerp(c.pos, e), quat: r.H.quat.clone().slerp(c.quat, e) }], dt); return true;   // then hold it up; G throws it
+  }
   // where a carried thing is held on desktop: in front of you, a little below your eyes
   function carryAt() { const e = new THREE.Euler(P.pitch * .7, P.yaw, 0, 'YXZ'); return { pos: new V3(.1, -.16, -.52).applyEuler(e).add(new V3(P.pos.x, P.pos.y + EYE, P.pos.z)), quat: new THREE.Quaternion().setFromEuler(e) }; }
   let swingT = -1, drawT = null;
@@ -371,23 +393,24 @@
     else {
       moveDesktop(started ? dt : 0);
       swordTargets = sword.S.state === 'held' ? desktopSwordTarget(dt) : [null, null];
-      props.drive([null, props.held[1] ? carryAt() : null], dt);
+      if (!ripStep(dt)) props.drive([null, props.held[1] ? carryAt() : null], dt);
     }
     // physics: the sword follows its hands, the dummy balances (or falls), then everything steps together
     sword.drive(swordTargets, dt);
     dummy.preStep(dt, vr ? eye : camera.position);
     if (dt > 0) phys.step(dt);
     dummy.postStep(); props.post();
+    { const k = rip.update(dt); if (k > 0 && vr) ripBuzz(k * .4, 14); }
     // the bell swings when it's struck, its clapper behind it
     if (Math.abs(bellA) + Math.abs(bellV) > .002) { bellV += (-52 * bellA - 1.1 * bellV) * dt; bellA += bellV * dt; bellPost.bell.rotation.x = THREE.MathUtils.clamp(bellA, -.9, .9); clapA += (bellA - clapA) * Math.min(1, dt * 9); bellPost.clapper.rotation.x = -bellPost.bell.rotation.x + clapA * .8; }
     // the player's body
     if (vr) { const g = world.sphereCast(eye, new V3(0, -2.5, 0), .05); avatar.pose(eye, eyeQ, vrHands, dt, { groundY: g ? g.pos.y - .05 : eye.y - EYE_VR }); }
     else {
       const holding = [0, 1].map(i => sword.S.hands.some(h => h.i === i));
+      const camQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ'));
       const body = gait.update(Math.max(dt, 1e-3), P.pos, P.yaw, holding);
       const onSword = sword.handPoses();
-      const hands = body.hands.map((h, i) => { if (i === 1 && props.held[1]) { const k = carryAt(), q = k.quat.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.5, 0, 0))), b = props.held[1].body; return { pos: new V3(b.position.x, b.position.y - .02, b.position.z).add(new V3(.03, -.05, .1).applyQuaternion(k.quat)), quat: q, grip: .35, trig: .35 }; } if (onSword[i]) { const q = onSword[i].quat.clone().multiply(fixQ[i]); return { pos: handOrigin(onSword[i].pos, q), quat: q, grip: 1, trig: 1 }; } return h ? { pos: h.pos, quat: h.quat, grip: .75, trig: .75 } : null; });
-      const camQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ'));
+      const hands = body.hands.map((h, i) => { if (props.held[i] && ripT && ripT.t < 3.3) { const q = camQ.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.3, 0, (i ? 1 : -1) * 1.2))); return { pos: props.held[i].hand.pos.clone().add(new V3(i ? .15 : -.13, i ? .02 : .05, .06).applyQuaternion(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), P.yaw))), quat: q, grip: .5, trig: .5 }; } if (i === 1 && props.held[1]) { const k = carryAt(), q = k.quat.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.5, 0, 0))), b = props.held[1].body; return { pos: new V3(b.position.x, b.position.y - .02, b.position.z).add(new V3(.03, -.05, .1).applyQuaternion(k.quat)), quat: q, grip: .35, trig: .35 }; } if (onSword[i]) { const q = onSword[i].quat.clone().multiply(fixQ[i]); return { pos: handOrigin(onSword[i].pos, q), quat: q, grip: 1, trig: 1 }; } return h ? { pos: h.pos, quat: h.quat, grip: .75, trig: .75 } : null; });
       avatar.pose(camera.position, camQ, hands, dt, body);
       if (third) {   // pull the camera back over the shoulder, without going through walls
         const back = new V3(0, .25, 2.2).applyEuler(new THREE.Euler(P.pitch * .5, P.yaw, 0, 'YXZ'));
@@ -413,6 +436,13 @@
     fx.update(dt, vr ? eye : camera.position);
     if (map.update) map.update(dt);
   }
+  // wet sounds: a burst of noise through a low band, broken up into slaps
+  function wetFX(vol, freq, len) {
+    const a = actx; if (!a) return; const n = Math.max(64, (a.sampleRate * len) | 0), buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0); let g = 1;
+    for (let i = 0; i < n; i++) { if (i % 260 === 0) g = Math.pow(Math.random(), 1.6) * 1.4; d[i] = (Math.random() * 2 - 1) * g * Math.pow(1 - i / n, 1.3); }
+    const s = a.createBufferSource(), f = a.createBiquadFilter(), v = a.createGain(); s.buffer = buf; f.type = 'lowpass'; f.frequency.value = freq * rndSnd(); f.Q.value = 4; v.gain.value = .5 * vol; s.connect(f).connect(v).connect(a.destination); s.start();
+  }
+  const rndSnd = () => .8 + Math.random() * .45;
   function cutFX(vol) {
     const a = actx; if (!a) return; vol = vol || 1;
     const n = a.sampleRate * .25, buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
@@ -430,7 +460,7 @@
   });
 
   // test hooks
-  window.__hf = { props, bellPost, handBodies, bodyBody,
+  window.__hf = { props, rip, ripStart, bellPost, handBodies, bodyBody,
     VERSION, fx, scene, camera, renderer, world, map, P, rig, keys, frame, start, ctrl, moveVR, ape, avatar, phys, sword, dummy, gait, ring, swing: () => { swingT = 0; }, get swordTargets() { return swordTargets; }, setThird: v => { third = v; camera.layers[v ? 'enable' : 'disable'](avatar.HEAD_LAYER); },
     render: () => renderer.render(scene, camera),
     advance: s => { for (let t = 0; t < s; t += 1 / 60) frame(1 / 60); },

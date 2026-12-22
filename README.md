@@ -87,3 +87,7 @@ only as far as real ones, and a fast blade is stepped twice as finely so it can'
 stops your hands and body and is pushed or knocked over by them. Stones, buckets, a stool and a crate are loose
 (`js/props.js`); grab them, or any loose limb, with grip in VR or G on desktop, and throw them. `js/kit.js` models the
 sword, scabbard, bell post, barrels, stones and props.
+
+**Pulling the head off** (`js/rip.js`). One hand on the head, the other on the body, and pull (T on desktop): the neck tears
+at the collar, its flesh stretches out in ropes that neck in, stick together and snap, and the spine slides out of the
+body, fixed to the skull. The body really loses its spine; the head keeps what was left of the neck and can still be cut.

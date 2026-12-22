@@ -36,7 +36,8 @@ function makeProps(scene, phys, dummy, mats) {
   /* ---------- holding ---------- */
   const held = [null, null], tq = new Q(), tp = new V3(), t1 = new V3();
   const bq = b => tq.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
-  const alive = h => h.prop || dummy.pieces.includes(h.item);
+  // a held part that has just been cut is a new body: keep hold of the piece that has its name
+  const alive = h => { if (h.prop || dummy.pieces.includes(h.item)) return true; const n = dummy.pieces.find(p => p.name === h.item.name); if (!n || n.obj.position.distanceTo(h.hand.pos) > 1) return false; h.item = n; h.body = n.body; h.body.collisionFilterMask &= ~phys.G.HAND; h.body.allowSleep = false; h.body.wakeUp(); return true; };
   // how far p is from the surface of a body (its nearest shape)
   function away(b, p) {
     const inv = bq(b).clone().invert(), l = t1.copy(p).sub(new V3(b.position.x, b.position.y, b.position.z)).applyQuaternion(inv); let d = 1e9;
@@ -45,13 +46,16 @@ function makeProps(scene, phys, dummy, mats) {
   }
   function nearest(p, reach) {
     let best = null, bd = reach;
-    const look = (it, prop) => { const b = it.body; if (b.type !== C.Body.DYNAMIC || it.lodged || held.some(h => h && h.item === it)) return; const d = away(b, p); if (d < bd) { bd = d; best = { item: it, prop }; } };
-    for (const p of list) look(p, true); if (dummy.mode === 'rag') for (const p of dummy.pieces) look(p, false);
+    const look = (it, prop) => { const b = it.body; if (it.lodged || held.some(h => h && h.item === it)) return; const d = away(b, p) - (prop ? 0 : .06); if (d < bd) { bd = d; best = { item: it, prop }; } };
+    for (const p of list) look(p, true); for (const p of dummy.pieces) look(p, false);   // (standing or fallen)
     return best;
   }
   // hand: { pos, quat }. keep: hold it as it lies in the hand; otherwise it's centred on the hand (desktop)
   function grab(i, hand, reach, centre) {
-    if (held[i]) return null; const n = nearest(hand.pos, reach || .075); if (!n) return null;
+    if (held[i]) return null; const n = nearest(hand.pos, reach || .075); return n ? take(i, hand, n, centre) : null;
+  }
+  function take(i, hand, n, centre) {
+    if (held[i]) release(i);
     const b = n.item.body, iq = hand.quat.clone().invert(), h = held[i] = { item: n.item, body: b, prop: n.prop, hand: { pos: hand.pos.clone(), quat: hand.quat.clone() }, hist: [], mask: b.collisionFilterMask };
     h.q = iq.clone().multiply(bq(b).clone()); h.p = centre ? new V3() : new V3(b.position.x, b.position.y, b.position.z).sub(hand.pos).applyQuaternion(iq);
     b.collisionFilterMask &= ~phys.G.HAND; b.allowSleep = false; b.wakeUp(); return h;
@@ -69,10 +73,11 @@ function makeProps(scene, phys, dummy, mats) {
     for (const i of [0, 1]) { const h = held[i]; if (!h) continue; if (!alive(h) || !hands[i]) { release(i); continue; }
       if (dt > 0) { h.hist.push(hands[i].pos.clone().sub(h.hand.pos).divideScalar(dt)); if (h.hist.length > 6) h.hist.shift(); }
       h.hand.pos.copy(hands[i].pos); h.hand.quat.copy(hands[i].quat);
-      const b = h.body; if (Math.hypot(b.position.x - tp.copy(h.p).applyQuaternion(h.hand.quat).add(h.hand.pos).x, b.position.y - tp.y, b.position.z - tp.z) > .7) { h.hist.length = 0; release(i); } }   // caught on something: it slips out of your hand
+      const b = h.body; if (b.type !== C.Body.DYNAMIC) { dummy.tug(tp.copy(h.p).applyQuaternion(h.hand.quat).add(h.hand.pos).sub(t1.set(b.position.x, b.position.y, b.position.z)), dt); continue; }
+      if (Math.hypot(b.position.x - tp.copy(h.p).applyQuaternion(h.hand.quat).add(h.hand.pos).x, b.position.y - tp.y, b.position.z - tp.z) > .7) { h.hist.length = 0; release(i); } }   // caught on something: it slips out of your hand
   }
   phys.before.push(dt => {
-    for (const h of held) { if (!h || !alive(h)) continue; const b = h.body;
+    for (const h of held) { if (!h || !alive(h) || h.body.type !== C.Body.DYNAMIC) continue; const b = h.body;
       tp.copy(h.p).applyQuaternion(h.hand.quat).add(h.hand.pos); const want = h.hand.quat.clone().multiply(h.q), k = .5 / dt;
       t1.set((tp.x - b.position.x) * k, (tp.y - b.position.y) * k, (tp.z - b.position.z) * k); if (t1.length() > 14) t1.setLength(14);
       t1.x -= b.velocity.x; t1.y -= b.velocity.y; t1.z -= b.velocity.z; const lim = 420 / b.mass * dt; if (t1.length() > lim) t1.setLength(lim);
@@ -86,5 +91,5 @@ function makeProps(scene, phys, dummy, mats) {
   }
   function home(p) { const b = p.body; b.position.set(p.home.p.x, p.home.p.y, p.home.p.z); b.quaternion.set(p.home.q.x, p.home.q.y, p.home.q.z, p.home.q.w); b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0); b.wakeUp(); }
   const reset = () => { for (const i of [0, 1]) release(i); list.forEach(home); };
-  return { list, held, grab, release, drive, post, reset, nearest };
+  return { list, held, grab, take, release, drive, post, reset, nearest };
 }
