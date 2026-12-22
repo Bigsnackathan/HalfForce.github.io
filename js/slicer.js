@@ -11,38 +11,37 @@ const SLICER = (() => {
     const P = g.pos, nv = P.length / 3, d = new Float32Array(nv); let lo = Infinity, hi = -Infinity;
     for (let i = 0; i < nv; i++) { let e = P[i * 3] * n.x + P[i * 3 + 1] * n.y + P[i * 3 + 2] * n.z + c; if (e < 1e-7 && e > -1e-7) e = 1e-7; d[i] = e; if (e < lo) lo = e; if (e > hi) hi = e; }
     if (lo > 0) return [g, null]; if (hi < 0) return [null, g];
-    const S = [0, 1].map(() => ({ pos: [], nrm: [], col: [], uv: [], idx: [], map: new Int32Array(nv).fill(-1), n: 0 }));
-    const old = (s, i) => {
-      let k = s.map[i]; if (k >= 0) return k;
-      k = s.map[i] = s.n++; const a = i * 3, b = i * 2;
-      s.pos.push(P[a], P[a + 1], P[a + 2]); s.nrm.push(g.nrm[a], g.nrm[a + 1], g.nrm[a + 2]); s.col.push(g.col[a], g.col[a + 1], g.col[a + 2]); s.uv.push(g.uv[b], g.uv[b + 1]); return k;
-    };
+    const I = g.idx, side = new Uint8Array(nv), cnt = [0, 0], map = new Uint32Array(nv); for (let i = 0; i < nv; i++) { const q = d[i] > 0 ? 0 : 1; side[i] = q; map[i] = cnt[q]++; }
+    let cross = 0; const tri = [0, 0]; for (let i = 0; i < I.length; i += 3) { const q = side[I[i]] + side[I[i + 1]] + side[I[i + 2]]; if (q === 0) tri[0]++; else if (q === 3) tri[1]++; else cross++; }
+    if (!cross) { if (!tri[0]) return [null, g]; if (!tri[1]) return [g, null]; }
+    const S = [0, 1].map(q => { const n = cnt[q] + cross * 2; return { pos: new Float32Array(n * 3), nrm: new Float32Array(n * 3), col: new Float32Array(n * 3), uv: new Float32Array(n * 2), idx: new Uint32Array((tri[q] + cross * 2) * 3), n: cnt[q], k: 0 }; });
+    const N = g.nrm, C = g.col, U = g.uv;
+    for (let i = 0; i < nv; i++) { const s = S[side[i]], a = map[i] * 3, b = i * 3; s.pos[a] = P[b]; s.pos[a + 1] = P[b + 1]; s.pos[a + 2] = P[b + 2]; s.nrm[a] = N[b]; s.nrm[a + 1] = N[b + 1]; s.nrm[a + 2] = N[b + 2]; s.col[a] = C[b]; s.col[a + 1] = C[b + 1]; s.col[a + 2] = C[b + 2]; s.uv[map[i] * 2] = U[i * 2]; s.uv[map[i] * 2 + 1] = U[i * 2 + 1]; }
     const cuts = new Map();        // an edge is cut once, and both triangles on it share the point
     const cutAt = (i, j) => {
       const k = i < j ? i * nv + j : j * nv + i; let r = cuts.get(k); if (r) return r;
       if (i > j) { const t = i; i = j; j = t; }
       const t = d[i] / (d[i] - d[j]), L = (A, w, q) => A[i * w + q] + (A[j * w + q] - A[i * w + q]) * t;
-      const p = [L(P, 3, 0), L(P, 3, 1), L(P, 3, 2)], m = [L(g.nrm, 3, 0), L(g.nrm, 3, 1), L(g.nrm, 3, 2)], cl = [L(g.col, 3, 0), L(g.col, 3, 1), L(g.col, 3, 2)], u = [L(g.uv, 2, 0), L(g.uv, 2, 1)];
-      const l = Math.hypot(m[0], m[1], m[2]) || 1; r = { p, cl, id: [0, 0] };
-      for (const q of [0, 1]) { const s = S[q]; r.id[q] = s.n++; s.pos.push(p[0], p[1], p[2]); s.nrm.push(m[0] / l, m[1] / l, m[2] / l); s.col.push(cl[0], cl[1], cl[2]); s.uv.push(u[0], u[1]); }
+      const p = [L(P, 3, 0), L(P, 3, 1), L(P, 3, 2)], m = [L(N, 3, 0), L(N, 3, 1), L(N, 3, 2)], cl = [L(C, 3, 0), L(C, 3, 1), L(C, 3, 2)], u = [L(U, 2, 0), L(U, 2, 1)], l = Math.hypot(m[0], m[1], m[2]) || 1;
+      r = { p, cl, id: [0, 0] };
+      for (const q of [0, 1]) { const s = S[q], v = r.id[q] = s.n++; for (let a = 0; a < 3; a++) { s.pos[v * 3 + a] = p[a]; s.nrm[v * 3 + a] = m[a] / l; s.col[v * 3 + a] = cl[a]; } s.uv[v * 2] = u[0]; s.uv[v * 2 + 1] = u[1]; }
       cuts.set(k, r); return r;
     };
-    const I = g.idx;
+    const add = (s, a, b, c) => { s.idx[s.k++] = a; s.idx[s.k++] = b; s.idx[s.k++] = c; };
     for (let i = 0; i < I.length; i += 3) {
-      const v = [I[i], I[i + 1], I[i + 2]], s0 = d[v[0]] > 0 ? 0 : 1, s1 = d[v[1]] > 0 ? 0 : 1, s2 = d[v[2]] > 0 ? 0 : 1;
-      if (s0 === s1 && s1 === s2) { const s = S[s0]; s.idx.push(old(s, v[0]), old(s, v[1]), old(s, v[2])); continue; }
-      const k = s0 !== s1 && s0 !== s2 ? 0 : s1 !== s0 && s1 !== s2 ? 1 : 2, a = v[k], b = v[(k + 1) % 3], e = v[(k + 2) % 3], lone = d[a] > 0 ? 0 : 1, oth = 1 - lone;
-      const ab = cutAt(a, b), ae = cutAt(a, e), A = S[lone], B = S[oth];
-      A.idx.push(old(A, a), ab.id[lone], ae.id[lone]);
-      const ob = old(B, b), oe = old(B, e); B.idx.push(ob, oe, ae.id[oth], ob, ae.id[oth], ab.id[oth]);
+      const v0 = I[i], v1 = I[i + 1], v2 = I[i + 2], s0 = side[v0], s1 = side[v1], s2 = side[v2];
+      if (s0 === s1 && s1 === s2) { add(S[s0], map[v0], map[v1], map[v2]); continue; }
+      const k = s1 === s2 ? 0 : s0 === s2 ? 1 : 2, a = k === 0 ? v0 : k === 1 ? v1 : v2, b = k === 0 ? v1 : k === 1 ? v2 : v0, e = k === 0 ? v2 : k === 1 ? v0 : v1, lone = side[a], oth = 1 - lone;
+      const ab = cutAt(a, b), ae = cutAt(a, e);
+      add(S[lone], map[a], ab.id[lone], ae.id[lone]); add(S[oth], map[b], map[e], ae.id[oth]); add(S[oth], map[b], ae.id[oth], ab.id[oth]);
       if (segs) segs.push(ab, ae);
     }
-    return S.map(s => s.n ? { pos: new Float32Array(s.pos), nrm: new Float32Array(s.nrm), col: new Float32Array(s.col), uv: new Float32Array(s.uv), idx: new Uint32Array(s.idx) } : null);
+    return S.map(s => s.k ? { pos: s.pos.slice(0, s.n * 3), nrm: s.nrm.slice(0, s.n * 3), col: s.col.slice(0, s.n * 3), uv: s.uv.slice(0, s.n * 2), idx: s.idx.slice(0, s.k) } : null);
   }
 
   // the points of the cut edges, welded, then walked into closed loops
   function loopsOf(segs, ax, ay) {
-    const cell = new Map(), pts = [], find = q => {
+    const cell = new Map(), pts = [], seen = new Map(), find = q => { let r = seen.get(q); if (r === undefined) seen.set(q, r = place(q)); return r; }, place = q => {
       const p = q.p, x = Math.round(p[0] / WELD), y = Math.round(p[1] / WELD), z = Math.round(p[2] / WELD);
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) { const id = cell.get(((x + i + 5e4) * 1e5 + y + j + 5e4) * 1e5 + z + k + 5e4); if (id !== undefined) { const o = pts[id].p; if (Math.abs(o[0] - p[0]) + Math.abs(o[1] - p[1]) + Math.abs(o[2] - p[2]) < WELD * 1.8) return id; } }
       pts.push({ p, cl: q.cl, nb: [], x: p[0] * ax.x + p[1] * ax.y + p[2] * ax.z, y: p[0] * ay.x + p[1] * ay.y + p[2] * ay.z }); cell.set(((x + 5e4) * 1e5 + y + 5e4) * 1e5 + z + 5e4, pts.length - 1); return pts.length - 1;
@@ -81,10 +80,11 @@ const SLICER = (() => {
   function fill(segs, n, ax, ay, cap) {
     const info = loopsOf(segs, ax, ay).map(l => ({ l, A: Math.abs(area(l)), depth: 0 })).filter(o => o.A > 1e-7).sort((a, b) => b.A - a.A);
     info.forEach((o, i) => { for (let j = 0; j < i; j++) if (inside(o.l[0], info[j].l)) o.depth++; });
-    const pos = [], col = [], idx = []; let total = 0, cx = 0, cy = 0, cz = 0;
+    const pos = [], col = [], idx = [], art = []; let total = 0, cx = 0, cy = 0, cz = 0;
     for (const o of info) {
       if (o.depth % 2) continue;
       const outer = area(o.l) < 0 ? o.l.slice().reverse() : o.l, holes = info.filter(h => h.depth === o.depth + 1 && inside(h.l[0], o.l)).map(h => area(h.l) > 0 ? h.l.slice().reverse() : h.l);
+      { const c = o.l[0].cl; if (cap.kind === 6 && c[0] > .08 && c[1] < c[0] * .062 && c[2] < c[0] * .062) { const q = new V3(); for (const p of o.l) q.add(new V3(p.p[0], p.p[1], p.p[2])); art.push({ p: q.divideScalar(o.l.length), r: Math.sqrt(o.A / Math.PI) }); } }
       const all = outer.concat(...holes), b = pos.length / 3, flat = new Float64Array(all.length * 2), hi = []; all.forEach((p, i) => { flat[i * 2] = p.x; flat[i * 2 + 1] = p.y; });
       let at = outer.length; for (const h of holes) { hi.push(at); at += h.length; }
       const tri = EARCUT(flat, hi), faces = []; for (let i = 0; i < tri.length; i += 3) faces.push([tri[i], tri[i + 1], tri[i + 2]]);
@@ -102,7 +102,7 @@ const SLICER = (() => {
       const ix = new Uint32Array(idx); if (s < 0) for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; }
       return { pos: new Float32Array(pos), nrm, col: new Float32Array(col), uv, idx: ix };
     };
-    return { pos: face(-1), neg: face(1), area: total, centre: new V3(cx / total, cy / total, cz / total) };
+    return { pos: face(-1), neg: face(1), art, area: total, centre: new V3(cx / total, cy / total, cz / total) };
   }
 
   /* solids: a part's list; plane: in the part's frame. Returns { pos, neg: lists of solids, section: { area, centre, normal } }
@@ -118,13 +118,37 @@ const SLICER = (() => {
       else if (o.isCap) for (const id of o.solids) { const k = groups.get(id); if (k && !k.of) k.of = o; }
     }
     if (!out[0].length || !out[1].length || !groups.size) return null;
-    let best = null;
+    let best = null; const arteries = [];
     for (const [id, k] of groups) {
-      if (!k.of) continue; const o = k.of, f = fill(k.segs, n, ax, ay, o.cap); if (!f) continue;
+      if (!k.of) continue; const o = k.of, f = fill(k.segs, n, ax, ay, o.cap); if (!f) continue; arteries.push(...f.art);
       const mk = g => ({ name: o.name, g, tag: o.tag, mat: 'innards', solids: [id], cap: o.cap, layer: o.layer, ghost: false, isCap: true });
       out[0].push(mk(f.pos)); out[1].push(mk(f.neg)); if (!best || f.area > best.area) best = f;
     }
-    return { pos: out[0], neg: out[1], section: best && { area: best.area, centre: best.centre, normal: n.clone() } };
+    return { pos: out[0], neg: out[1], arteries, section: best && { area: best.area, centre: best.centre, normal: n.clone() } };
+  }
+
+  /* Carve a gash: take out the wedge that opens from the line through `apex` (along n x into) back out against `into`,
+     `slope` wide on each side for every unit of depth. What is left is the body on either side of it, still one solid.
+     Returns { solids, arteries } or null if it would take nothing. */
+  function carve(solids, apex, into, n, slope) {
+    const l = Math.hypot(1, slope), s = slope / l, c = 1 / l, pl = q => { const m = into.clone().multiplyScalar(-s).addScaledVector(n, q * c); return new THREE.Plane(m, -m.dot(apex)); };
+    const a = sliceSolids(solids, pl(-1)); if (!a) return null;
+    const b = sliceSolids(a.pos, pl(1)); if (!b) return null;
+    const near = x => x.p.clone().sub(apex).dot(into) < .002;                // (vessels cut on the wound's walls, not on the line's continuation inside)
+    return { solids: a.neg.concat(b.neg), arteries: a.arteries.concat(b.arteries).filter(near) };
+  }
+  /* The separate lumps of a mesh (organs are packed with gaps between them): a list of meshes. */
+  function lumps(g) {
+    const nv = g.pos.length / 3, up = new Uint32Array(nv); for (let i = 0; i < nv; i++) up[i] = i;
+    const root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+    for (let i = 0; i < g.idx.length; i += 3) { const a = root(g.idx[i]); up[root(g.idx[i + 1])] = a; up[root(g.idx[i + 2])] = root(a); }
+    const by = new Map(); for (let i = 0; i < g.idx.length; i += 3) { const r = root(g.idx[i]); if (!by.has(r)) by.set(r, []); by.get(r).push(g.idx[i], g.idx[i + 1], g.idx[i + 2]); }
+    return [...by.values()].map(ix => pick(g, ix));
+  }
+  function pick(g, ix) {
+    const map = new Map(), idx = new Uint32Array(ix.length); ix.forEach((v, i) => { let k = map.get(v); if (k === undefined) map.set(v, k = map.size); idx[i] = k; });
+    const t = (A, w) => { const o = new Float32Array(map.size * w); for (const [v, k] of map) for (let a = 0; a < w; a++) o[k * w + a] = A[v * w + a]; return o; };
+    return { pos: t(g.pos, 3), nrm: t(g.nrm, 3), col: t(g.col, 3), uv: t(g.uv, 2), idx };
   }
 
   /* Cut a part by a world plane: { pos: Group, neg: Group }, new parts in the same place, or null if it misses. */
@@ -133,7 +157,7 @@ const SLICER = (() => {
     const pl = planeW.clone().applyMatrix4(new THREE.Matrix4().copy(part.matrixWorld).invert()), r = sliceSolids(MONKEY.solidsOf(part), pl); if (!r) return null;
     const mk = (src, s) => {
       const g = new THREE.Group(); g.position.copy(part.position); g.quaternion.copy(part.quaternion); g.scale.copy(part.scale);
-      Object.assign(g.userData, { src, open: true, view: part.userData.view || 0, name: part.userData.name || part.userData.part, section: r.section && { size: Math.sqrt(r.section.area), centre: r.section.centre.clone(), normal: r.section.normal.clone().multiplyScalar(s) } });
+      Object.assign(g.userData, { src, open: true, view: part.userData.view || 0, name: part.userData.name || part.userData.part, arteries: r.arteries.map(a => ({ p: a.p.clone(), r: a.r })), section: r.section && { size: Math.sqrt(r.section.area), centre: r.section.centre.clone(), normal: r.section.normal.clone().multiplyScalar(s) } });
       return MONKEY.dress(g);
     };
     return { pos: mk(r.pos, -1), neg: mk(r.neg, 1) };
@@ -144,5 +168,5 @@ const SLICER = (() => {
     part.traverse(o => { if (o.isMesh) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); box.union(o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().copy(inv).multiply(o.matrixWorld))); } });
     return box;
   }
-  return { sliceSolids, slicePart, localBox };
+  return { sliceSolids, slicePart, carve, lumps, localBox };
 })();

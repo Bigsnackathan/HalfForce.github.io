@@ -83,13 +83,21 @@ FX.RagdollEffectIntegration = class {
       // the cut face on this piece: its centre and outward normal, in the piece's frame
       const sec = obj.userData.section; if (!sec) return;
       const c = sec.centre.clone(), nrm = sec.normal.clone(), size = sec.size;
+      for (const a of (ev.arteries && ev.arteries[k]) || []) this.spurt(obj, a.p, nrm, a.r, ev.bodies ? ev.bodies[k] : null);
       // the fresh face is wet with blood, pooling unevenly over it
       const cc = this.ch.get(obj);
       if (cc) for (let k = 0; k < 2; k++) cc.add(c.clone().addScaledVector(new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5), size * .5), null, size * FX.rand(.3, .5), 0, FX.rand(.35, .55), .8, 7);
       const E = this.pool.acquire(true); if (!E) return;
-      E.obj = obj; E.body = ev.bodies ? ev.bodies[k] : null; E.lp.copy(c); E.ln.copy(nrm); E.size = size;
+      E.jet = 0; E.obj = obj; E.body = ev.bodies ? ev.bodies[k] : null; E.lp.copy(c); E.ln.copy(nrm); E.size = size;
       E.age = 0; E.life = FX.rand(3, 6) * Math.min(1.4, .6 + size * 6); E.tau = FX.rand(.6, 1.4); E.rate0 = FX.rand(90, 170) * Math.min(1.5, .5 + size * 8); E.acc = 0; E.phase = Math.random() * 6; E.run = FX.rand(.05, .25);
     });
+  }
+  /* A cut artery: a tight jet in beats of the heart, strong at first, sinking to a trickle as the pressure goes.
+     p, n: where and which way, in the part's frame. */
+  spurt(obj, p, n, r, body) {
+    const E = this.pool.acquire(true); if (!E) return null;
+    E.obj = obj; E.body = body || null; E.lp.copy(p); E.ln.copy(n); E.size = .006; E.jet = Math.min(1.35, .7 + r * 60);
+    E.age = 0; E.life = FX.rand(6, 9); E.tau = FX.rand(2.2, 3.4); E.rate0 = 190; E.acc = 0; E.phase = Math.random() * 6; E.run = FX.rand(.1, .3); E.drip = 0; return E;
   }
   /* A bleeding point on a part (a gash, a stab wound): world point and outward direction now, kept in the part's frame
      so it rides with it. One emitter per wound: a second call close by makes it bleed harder and longer. */
@@ -97,11 +105,11 @@ FX.RagdollEffectIntegration = class {
     obj.updateMatrixWorld();
     const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
     const lp = point.clone().applyMatrix4(inv), ln = out.clone().transformDirection(inv);
-    for (const E of this.pool.live) if (E.obj === obj && E.lp.distanceTo(lp) < .04) {
+    for (const E of this.pool.live) if (!E.jet && E.obj === obj && E.lp.distanceTo(lp) < .04) {
       E.rate0 = Math.max(E.rate0 * Math.exp(-E.age / E.tau), rate); E.life = Math.max(E.life - E.age, life); E.age = 0; E.lp.lerp(lp, .5); E.size = Math.max(E.size, size); return E;
     }
     const E = this.pool.acquire(true); if (!E) return null;
-    E.obj = obj; E.body = body || null; E.lp.copy(lp); E.ln.copy(ln); E.size = size;
+    E.jet = 0; E.obj = obj; E.body = body || null; E.lp.copy(lp); E.ln.copy(ln); E.size = size;
     E.age = 0; E.life = life; E.tau = life * .45; E.rate0 = rate; E.acc = 0; E.phase = Math.random() * 6; E.run = FX.rand(.05, .2);
     return E;
   }
@@ -117,6 +125,12 @@ FX.RagdollEffectIntegration = class {
       // the piece's own velocity at the cut face (so the drops move with it)
       t.v.set(0, 0, 0);
       if (E.body) { const b = E.body; t.r.set(t.p.x - b.position.x, t.p.y - b.position.y, t.p.z - b.position.z); t.w.set(b.angularVelocity.x, b.angularVelocity.y, b.angularVelocity.z); t.v.set(b.velocity.x, b.velocity.y, b.velocity.z).add(t.w.cross(t.r)); }
+      if (E.jet) {
+        const beat = Math.pow(Math.max(0, Math.sin(E.age * (9.5 - 2.5 * Math.min(1, E.age / 5)) + E.phase)), 2.2), press = Math.exp(-E.age / E.tau) * E.jet;
+        E.acc += E.rate0 * (.12 + beat) * Math.min(1, press + .15) * dt * this.Q.spawn; const n = Math.floor(E.acc); E.acc -= n;
+        if (n > 0) this.ps.spawn('blood', t.p, { count: n, noLod: true, dir: t.n, spread: .1 + .25 * (1 - Math.min(1, press)), speed: [press * (.6 + 2.2 * beat), press * (.9 + 2.9 * beat) + .15], size: [.0014, .0046], sizeK: 1.2, inherit: t.v, colors: this.pal.artery, jitter: .0015 });
+        continue;
+      }
       // pulsing, dying away
       const pulse = .55 + .45 * Math.sin(E.age * 8.5 + E.phase), rate = E.rate0 * Math.exp(-E.age / E.tau) * pulse;
       E.acc += rate * dt * this.Q.spawn;

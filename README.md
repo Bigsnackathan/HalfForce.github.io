@@ -59,6 +59,11 @@ stomach, gut, kidneys and the main vessels, round a hollow chest. A whole part d
 inside is drawn too. **N** (or **Y** on the left controller) cycles the dummy: clothed, muscles, skeleton and organs, skeleton.
 A stroke through one half of the torso goes through both.
 
+**Wounds are real openings.** A slash or saw carves a wedge out of every tissue it reaches, deeper with every hit on the
+same line, until the part comes off. Cut arteries spurt in time with a slowing heartbeat, organs a cut sets loose slide
+out as pieces of their own, a wet blade drips and throws blood off in fast swings, and blood loss weakens the dummy
+until it drops (an arm cut most of the way through drops it at once).
+
 ## Controls
 - **Desktop:** click to look · WASD move · Shift run · Space jump · V third person
 - **Desktop (training):** F draw / sheathe · click swing · E shove · R reset the dummy

@@ -28,6 +28,7 @@ function makeFX(o) {
   const pal = {
     blood: [C(.30, .008, .006), C(.14, .003, .003)],
     fluff: [C(.80, .76, .66), C(.95, .93, .88)],
+    artery: [C(.42, .010, .008), C(.24, .005, .004)],
     gib: [C(.30, .02, .02), C(.55, .12, .10)],
     spark: [C(1, .5, .12), C(1, .78, .35)],
     splinter: [C(.40, .28, .16), C(.58, .43, .27)],
@@ -114,7 +115,7 @@ function makeFX(o) {
     ps.spawn('fluff', ev.pos, { count: 4 + 8 * I, dir: t.up, spread: 1.5, speed: [.3, 1.2 + I], size: [.003, .008], colors: pal.fluff, jitter: .04 });
     // the blade wears the cut: a smear along its edge where it went through
     markBlade(ev.pos, 2.2, .016 + .01 * I, 1, .5);
-    ragdoll.onCut(ev);
+    wetBlade(1); ragdoll.onCut(ev);
   }
   /* a mark on the blade near world point p. The contact was found during the physics step and the blade has moved
      on since (fast: 15 cm in a frame of a hard swing), so the point is taken onto the blade in the sword's own frame */
@@ -134,6 +135,22 @@ function makeFX(o) {
     }
     if (sp > 2.5 && mat === 'dirt' && Math.random() < .35) env.add(2, ev.pos, n, ev.fwd || null, .06, .05, mat, .45, ps.camPos);
   }
+  /* A bloody blade: drops run off the point, and a fast swing throws them off in an arc along its path. */
+  const blade = { wet: 0, drip: 0, acc: 0, was: new V3(), v: new V3(), ok: false };
+  const wetBlade = k => { blade.wet = Math.min(1, blade.wet + k * .5); };
+  function bladeBlood(dt) {
+    const S = o.sword.S, tip = S.blade && S.blade[1]; if (!tip) return;
+    if (blade.ok && dt > 0) blade.v.copy(tip).sub(blade.was).divideScalar(dt); blade.was.copy(tip); blade.ok = true;
+    if (blade.wet < .03 || S.state === 'mounted') return;
+    const sp = blade.v.length(); blade.wet -= dt * (.045 + (sp > 4 ? .5 : 0));
+    blade.drip -= dt * (.4 + blade.wet);
+    if (blade.drip <= 0 && sp < 3) { blade.drip = FX.rand(.12, .4); const low = S.blade[0].y < tip.y ? S.blade[0] : tip; ps.spawn('blood', low, { count: 1, min: 1, noLod: true, dir: t.a.set(0, -1, 0), spread: .1, speed: [0, .1], size: [.0022, .0038], sizeK: 1, colors: pal.blood }); }
+    if (sp > 4 && sp < 40) {
+      blade.acc += Math.min(sp, 14) * blade.wet * dt * 16 * Q.spawn; const n = Math.floor(blade.acc); blade.acc -= n;
+      for (let i = 0; i < n; i++) ps.spawn('blood', S.blade[0].clone().lerp(tip, .45 + .55 * Math.random()), { count: 1, min: 1, noLod: true, dir: blade.v, spread: .22, speed: [sp * .35, sp * .7], size: [.001, .0034], colors: pal.blood });
+    }
+  }
+
   /* ---------- wounds ---------- */
   const pieceBody = obj => { const p = o.dummy.pieceOf && o.dummy.pieceOf(obj); return p ? p.body : null; };
   // a gash: the opening grows along the cut line as it deepens; it bleeds more the deeper it goes
@@ -155,9 +172,13 @@ function makeFX(o) {
     const r = .008 + ev.frac * .016 + ev.depth * .05, half = Math.min(.15, .025 + ev.depth * .9), el = Math.max(0, half / r - 1);
     if (c) {
       const lp = c.toLocal(ev.at.clone().addScaledVector(out, -.004), new V3()), ld = line.clone().transformDirection(c.U.uFxInv.value).multiplyScalar(el);
+      if (ev.carved) {
+        if (ev.w && ev.w.stain && c.stains.includes(ev.w.stain)) { c.stains.splice(c.stains.indexOf(ev.w.stain), 1); ev.w.stain = null; c.upload(); }
+        if (ev.kind === 'slash' || Math.random() < .12) c.add(lp, ld.clone().normalize().multiplyScalar(Math.min(2.5, el * .6)), .013 + ev.depth * .1, 0, .95, .7);
+      }
       const st = ev.w && ev.w.stain;
       if (st && c.stains.includes(st)) { st.c.lerp(lp, .3); st.r = r; st.dir.copy(ld); st.str = .5 + .5 * ev.frac; c.upload(); }
-      else if (ev.w) ev.w.stain = c.add(lp, ld, r, 3, .5 + .5 * ev.frac, 0);
+      else if (ev.w && !ev.carved) ev.w.stain = c.add(lp, ld, r, 3, .5 + .5 * ev.frac, 0);
     }
     const body = pieceBody(obj), inherit = body ? bodyVel(body) : null;
     if (ev.kind === 'slash') {
@@ -165,6 +186,8 @@ function makeFX(o) {
       if (ev.gain > .05) ps.spawn('gib', ev.at, { count: 1 + 30 * (ev.gain - .05), dir: out, spread: .9, speed: [.5, 1.8], size: [.002, .006], inherit, colors: pal.gib });
     } else ps.spawn('blood', ev.at, { count: 1 + 2 * Math.random(), dir: out, spread: .9, speed: [.2, .9], size: [.0006, .0025], inherit, colors: pal.blood });
     ragdoll.bleed(obj, ev.at, out, half, 60 + 220 * ev.frac, FX.rand(7, 13) * (.5 + ev.frac), body);
+    for (const a of ev.arteries || []) { const g = ch.get(a.obj); if (g) ragdoll.spurt(a.obj, g.toLocal(a.p, new V3()), out.clone().transformDirection(g.U.uFxInv.value), a.r, pieceBody(a.obj)); }
+    wetBlade(ev.kind === 'slash' ? 1 : .25);
     // the blade is bloodied where it bit
     markBlade(ev.at, 1.5, .012 + ev.depth * .1, .9, .3);
   }
@@ -178,6 +201,7 @@ function makeFX(o) {
   }
   // pulled out: a gush from the hole, and the blade comes out red as far as it went in
   function unstab(ev) {
+    wetBlade(1);
     const obj = ev.obj, out = ev.axis.clone().negate();
     const body = pieceBody(obj), inherit = body ? bodyVel(body) : null;
     ps.spawn('blood', ev.at, { count: 40, dir: out, spread: .55, speed: [.6, 2.6], size: [.0008, .0045], inherit, colors: pal.blood, min: 12 });
@@ -191,6 +215,11 @@ function makeFX(o) {
   impacts.on(ev => {
     counts[ev.type] = (counts[ev.type] || 0) + 1;
     if (ev.type === 'redress') { const c = ch.get(ev.obj); if (c) c.adopt(ev.obj); return; }   // its meshes were rebuilt
+    if (ev.type === 'spill') {        // an organ slid out: it is wet, it drips, and it leaves a trail
+      ch.attach(ev.obj, { tag: 'dummy', name: 'organ' }); const p = ev.obj.position.clone();
+      ps.spawn('blood', p, { count: 26, dir: t.up, spread: 1.6, speed: [.2, 1.3], size: [.001, .004], inherit: bodyVel(ev.body).multiplyScalar(.6), colors: pal.blood, jitter: .03, min: 6 });
+      ragdoll.bleed(ev.obj, p, new V3(0, -1, 0), .03, 70, FX.rand(5, 8), ev.body); return;
+    }
     if (ev.type === 'cut') return cut(ev);
     if (ev.type === 'wound') return wound(ev);
     if (ev.type === 'stab') return stab(ev);
@@ -245,7 +274,7 @@ function makeFX(o) {
       gaitWas[i] = h.swing;
     });
     impacts.flush();
-    ragdoll.update(dt);
+    bladeBlood(dt); ragdoll.update(dt);
     ch.update();
     ps.movers = ch.movers(ps.movers, moverCache);
     if (camPos) ps.camPos.copy(camPos);
@@ -257,7 +286,7 @@ function makeFX(o) {
     dms.setQuality(Q); ps.setQuality(Q); env.setQuality(Q); ch.setQuality(Q); ragdoll.setQuality(Q);
   }
   // a fresh round: the dummy is rebuilt (its marks go with it); your body and the sword are cleaned
-  function cleanBodies() { ch.clear('player'); ch.clear('sword'); ragdoll.clear(); }
+  function cleanBodies() { blade.wet = 0; ch.clear('player'); ch.clear('sword'); ragdoll.clear(); }
   function stats() {
     const s = pools.stats(); let stains = 0; for (const c of ch.ctrls.values()) stains += c.stains.length;
     const r = { quality: Q.name, pools: s, stains, surfaces: ch.ctrls.size, events: Object.assign({}, counts), msPerFrame: frames ? +(ms / frames).toFixed(3) : 0, materialClones: dms.clones };

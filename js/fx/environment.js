@@ -149,7 +149,7 @@ FX.DECAL_GLSL = `
       col = mix(vec3(.085, .011, .008), vec3(.2, .006, .005), w);
     }
     rough = mix(.88, surf < .5 ? .45 : .1, w);
-    if (surf < .5) { col *= .9; }                         // dirt drinks it: darker, flatter
+    if (surf < .5) { col *= .5; rough = mix(.96, .72, w); a = min(1., a * 1.3); }                         // dirt drinks it: darker, flatter
   } else if (kind < 2.5) {                                       // dust scuff
     a = (1. - smoothstep(.15, 1., dist + (n - .5) * .7)) * .55;
     col = surf < .5 ? vec3(.17, .125, .085) : vec3(.36, .31, .25);

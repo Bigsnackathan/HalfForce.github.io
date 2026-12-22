@@ -15,12 +15,13 @@ function makeDummy(scene, renderer, phys, opts) {
   const MASS = { head: 2.2, torsoL: 5, torsoR: 5, upperL: 1.3, upperR: 1.3, foreL: 1, foreR: 1, handL: .45, handR: .45 };
   const JOINTS = [   // [parent part, child part, where (in the parent's frame), key]
     ['torsoL', 'head', () => MONKEY.D.NECK.clone(), 'neck'],
+    ['torsoR', 'head', () => MONKEY.D.NECK.clone(), 'neckR'],   // (both halves, so the head lolls freely against neither)
     ['torsoL', 'upperL', () => MONKEY.D.SHOULDER.clone().multiply(new V3(-1, 1, 1)), 'shL'],
     ['torsoR', 'upperR', () => MONKEY.D.SHOULDER.clone(), 'shR'],
     ['upperL', 'foreL', () => new V3(0, MONKEY.D.UP, 0), 'elL'], ['upperR', 'foreR', () => new V3(0, MONKEY.D.UP, 0), 'elR'],
     ['foreL', 'handL', () => new V3(0, MONKEY.D.FORE, 0), 'wrL'], ['foreR', 'handR', () => new V3(0, MONKEY.D.FORE, 0), 'wrR'],
   ];
-  let mk, pieces, joints, mode, bal, t, lock, view = 0;
+  let mk, pieces, joints, mode, bal, t, lock, view = 0, blood = 0;   // blood: how much it has lost (it weakens past .5, drops at 1)
   const yawQ = new Q().setFromAxisAngle(new V3(0, 1, 0), HOME_YAW);
   const events = [];
 
@@ -28,7 +29,7 @@ function makeDummy(scene, renderer, phys, opts) {
   function build() {
     mk = MONKEY.make(scene, renderer);
     if (view) for (const k in mk.P) { mk.P[k].userData.view = view; MONKEY.dress(mk.P[k]); }
-    pieces = []; joints = []; mode = 'stand'; t = Math.random() * 10;
+    pieces = []; joints = []; blood = 0; mode = 'stand'; t = Math.random() * 10;
     bal = { x: new V3(), v: new V3(), tilt: new V3(), tv: new V3(), look: 0 };
     for (const k in mk.P) addPiece(mk.P[k], k, MASS[k], true);
     stand(0);
@@ -38,8 +39,9 @@ function makeDummy(scene, renderer, phys, opts) {
     const box = SLICER.localBox(obj); obj.userData.box = box;
     const size = new V3(); box.getSize(size); const c = new V3(); box.getCenter(c);
     const body = new C.Body({ mass: kinematic ? 0 : mass, type: kinematic ? C.Body.KINEMATIC : C.Body.DYNAMIC,
-      collisionFilterGroup: phys.G.DUMMY, collisionFilterMask: phys.G.STATIC | phys.G.SWORD | phys.G.HAND | phys.G.DUMMY | phys.G.PIECE, linearDamping: .08, angularDamping: .25 });
-    body.addShape(new C.Box(new C.Vec3(Math.max(.012, size.x / 2), Math.max(.012, size.y / 2), Math.max(.012, size.z / 2))), new C.Vec3(c.x, c.y, c.z));
+      collisionFilterGroup: phys.G.DUMMY, collisionFilterMask: phys.G.STATIC | phys.G.SWORD | phys.G.HAND | phys.G.DUMMY | phys.G.PIECE, linearDamping: .08, angularDamping: .2, sleepSpeedLimit: .06, sleepTimeLimit: 1.2 });
+    if (name === 'head' && !obj.userData.section) body.addShape(new C.Sphere(.15), new C.Vec3(0, .0, .005));   // round, so it rolls
+    else body.addShape(new C.Box(new C.Vec3(Math.max(.012, size.x / 2), Math.max(.012, size.y / 2), Math.max(.012, size.z / 2))), new C.Vec3(c.x, c.y, c.z));
     body.position.set(obj.position.x, obj.position.y, obj.position.z); body.quaternion.set(obj.quaternion.x, obj.quaternion.y, obj.quaternion.z, obj.quaternion.w);
     body.fx = { kind: 'dummy', mat: 'cloth', obj };   // for the impact effects
     const p = { obj, name, body, mass, born: performance.now() };
@@ -64,12 +66,14 @@ function makeDummy(scene, renderer, phys, opts) {
 
   /* ---------- standing: the procedural balance ---------- */
   const HANDS = [new V3(-.27, .055, -.24), new V3(.27, .055, -.24)];   // planted, relative to home
+  let limp = null;    // { dir, t }: for a few seconds after it goes down, a torso still sitting upright is tipped over
   let watch = null;   // a point to look at (the player's head)
   function stand(dt) {
     t += dt;
     // forces on the balance spring: return to centre, gentle wandering, a slow shift of weight from hand to hand
-    const k = 40, c = 7.5;
-    const wander = new V3(Math.sin(t * .9) * .25 + Math.sin(t * 2.3 + 1) * .12, 0, Math.sin(t * .7 + 2) * .2 + Math.sin(t * 1.9) * .1).multiplyScalar(.35);
+    const weak = Math.max(0, Math.min(1, (blood - .35) / .65)), k = 40 - 22 * weak, c = 7.5 - 3 * weak;   // losing blood: it sways, sags and at last goes down
+    if (blood > 0) { let w = 0; for (const p of pieces) if (p.wounds) for (const q of p.wounds) w += Math.min(1, q.depth / .1); blood += dt * w * .022; if (blood >= 1) { toRagdoll(); return; } }
+    const wob = 1 + weak * 5, wander = new V3(Math.sin(t * .9) * .25 + Math.sin(t * 2.3 + 1) * .12, 0, Math.sin(t * .7 + 2) * .2 + Math.sin(t * 1.9) * .1).multiplyScalar(.35 * wob);
     const shift = new V3(Math.sin(t * .35) * .9, 0, 0);
     const acc = bal.x.clone().multiplyScalar(-k).addScaledVector(bal.v, -c).add(wander).add(shift);
     bal.v.addScaledVector(acc, dt); bal.x.addScaledVector(bal.v, dt);
@@ -79,13 +83,13 @@ function makeDummy(scene, renderer, phys, opts) {
     if (bal.x.length() > .2 || bal.tilt.length() > .7) { toRagdoll(); return; }   // knocked over (the way it's leaning)
     const breathe = Math.sin(t * 1.6) * .006;
     const sway = bal.x.clone().applyQuaternion(yawQ);
-    const torsoPos = HOME.clone().add(new V3(0, .345 + breathe, 0)).add(sway);
+    const torsoPos = HOME.clone().add(new V3(0, .345 + breathe * (1 + weak * 1.5) - weak * .035, 0)).add(sway);
     const torsoQuat = yawQ.clone().multiply(new Q().setFromEuler(new THREE.Euler(bal.tilt.x + .08, Math.sin(t * .35) * .06, bal.tilt.z - bal.x.x * .6)));
     // head: above the torso, turning to watch the player (within limits), settling slowly
     let want = 0;
     if (watch) { const d = watch.clone().sub(torsoPos).applyQuaternion(yawQ.clone().invert()); want = THREE.MathUtils.clamp(Math.atan2(-d.x, -d.z), -.9, .9); }
     bal.look += (want - bal.look) * Math.min(1, dt * 2.5);
-    const headQuat = torsoQuat.clone().multiply(new Q().setFromEuler(new THREE.Euler(-.08 + Math.sin(t * .5) * .03, bal.look, 0, 'YXZ')));
+    const headQuat = torsoQuat.clone().multiply(new Q().setFromEuler(new THREE.Euler(-.08 + Math.sin(t * .5) * .03 - weak * .45, bal.look, 0, 'YXZ')));
     const headPos = torsoPos.clone().add(new V3(0, .405, -.02).applyQuaternion(torsoQuat));
     const hands = HANDS.map((h, i) => ({ pos: h.clone().applyQuaternion(yawQ).add(HOME), quat: yawQ.clone().multiply(new Q().setFromEuler(new THREE.Euler(.1, 0, (i ? -1 : 1) * .25))), grip: .7, trig: .7 }));
     const skip = {}; for (const k2 in mk.P) if (!pieces.find(p => p.obj === mk.P[k2])) skip[k2] = true;
@@ -129,7 +133,7 @@ function makeDummy(scene, renderer, phys, opts) {
     const tl = pieces.find(p => p.obj === mk.P.torsoL), tr = pieces.find(p => p.obj === mk.P.torsoR);
     // it goes over the way it was pushed (or the way it was leaning): a legless body on its hem would otherwise just sit
     const dir = push ? push.clone() : bal.x.clone().applyQuaternion(yawQ).add(bal.v.clone().applyQuaternion(yawQ).multiplyScalar(.3));
-    dir.y = 0; if (dir.lengthSq() < 1e-6) dir.set(Math.random() - .5, 0, Math.random() - .5); dir.normalize();
+    dir.y = 0; if (dir.lengthSq() < 1e-6) dir.set(Math.random() - .5, 0, Math.random() - .5); dir.normalize(); limp = { dir: dir.clone(), t: 4 };
     for (const p of [tl, tr, pieces.find(p => p.obj === mk.P.head)]) if (p) {
       const top = new V3(p.body.position.x, p.body.position.y + .25, p.body.position.z);
       p.body.applyImpulse(new C.Vec3(dir.x * p.mass * .9, 0, dir.z * p.mass * .9), new C.Vec3(top.x, top.y, top.z));
@@ -156,7 +160,7 @@ function makeDummy(scene, renderer, phys, opts) {
 
   /* ---------- cutting ---------- */
   function partOfBody(b) { const p = pieces.find(q => q.body === b); return p ? p.obj : null; }
-  function cutTargets() { return pieces.map(p => p.obj).filter(o => { const s = new V3(); o.userData.box.getSize(s); return s.length() > .07; }); }
+  function cutTargets() { return pieces.filter(p => !p.soft).map(p => p.obj).filter(o => { const s = new V3(); o.userData.box.getSize(s); return s.length() > .07; }); }
   /* part: one of cutTargets(); plane: world plane of the stroke; dir: the blade's direction of travel.
      Returns the two new pieces' objects, or null if the plane missed. */
   function cut(part, plane, dir, speed) {
@@ -166,6 +170,10 @@ function makeDummy(scene, renderer, phys, opts) {
     if (!r || !mate || !pieces.includes(mate)) return r;
     const r2 = cutOne(mate.obj, plane, dir, speed);
     if (!r2) { open(mate); return r; }                     // it missed the other half: what was the join can now be seen into
+    // cut in two: the top slides off along the stroke and topples, the bottom is knocked the other way
+    { const h = dir.clone(); h.y = 0; if (h.lengthSq() < .04) h.set(plane.normal.x, 0, plane.normal.z); if (h.lengthSq() < .01) h.set(1, 0, 0); h.normalize();
+      const all = [...r, ...r2].map(o => o.userData.piece).filter(q => q && pieces.includes(q)), top = q => { const c = new V3(); q.obj.userData.box.getCenter(c); return plane.distanceToPoint(c.applyMatrix4(q.obj.matrixWorld)) * Math.sign(plane.normal.y || 1) > 0; };
+      if (Math.abs(plane.normal.y) > .4) for (const q of all) { const k = top(q) ? 1 : -.35, b = q.body; b.velocity.x += h.x * 1.9 * k; b.velocity.z += h.z * 1.9 * k; b.velocity.y += k > 0 ? .5 : 0; b.angularVelocity.x += h.z * 5 * k; b.angularVelocity.z += -h.x * 5 * k; b.wakeUp(); } }
     // rejoin left to right above and below the cut
     for (const j of joints.filter(j => j.lock)) { const n = [j.a, j.b].map(q => q.obj); if ([...r, ...r2].some(o => n.includes(o))) { phys.W.removeConstraint(j.c); joints.splice(joints.indexOf(j), 1); } }
     const at = o => { const c = new V3(); o.userData.box.getCenter(c); return plane.distanceToPoint(c.applyMatrix4(o.matrixWorld)) >= 0; };
@@ -210,6 +218,8 @@ function makeDummy(scene, renderer, phys, opts) {
     }
     const mid = new V3(); (part.userData.box || SLICER.localBox(part)).getCenter(mid); mid.applyMatrix4(part.matrixWorld);
     events.push({ cut: p.name, pos: plane.projectPoint(mid, new V3()), normal: plane.normal.clone(), from: part, objs: [kp.obj, op.obj], bodies: [kp.body, op.body], dir: dir ? dir.clone() : new V3(), speed: speed || 3 });
+    events[events.length - 1].arteries = [kp.obj, op.obj].map(o => o.userData.arteries || []);
+    if (/^(torso|head)/.test(p.name)) { scene.updateMatrixWorld(); spill(kp.obj, plane, dir || new V3()); spill(op.obj, plane, dir || new V3()); }
     budget();
     return [kp.obj, op.obj];
   }
@@ -227,13 +237,13 @@ function makeDummy(scene, renderer, phys, opts) {
     let thick = Math.abs(ld.x) * s.x + Math.abs(ld.y) * s.y + Math.abs(ld.z) * s.z;
     const meshes = []; part.traverse(o => { if (o.isMesh) meshes.push(o); });
     woundRay.set(at.clone().addScaledVector(dirIn, -.35), dirIn); woundRay.far = .9;
-    const hs = woundRay.intersectObjects(meshes, false);
+    const hs = woundRay.intersectObjects(meshes, false).sort((a, b) => a.distance - b.distance);
     if (hs.length >= 2) thick = THREE.MathUtils.clamp(hs[hs.length - 1].distance - hs[0].distance, .03, thick);
     const nL = plane.normal.clone().transformDirection(inv), atL = at.clone().applyMatrix4(inv);
     if (!p.wounds) p.wounds = [];
     // the same cut if the plane roughly matches and it's close (sawing wobbles; a second hit lands near the first)
     let w = p.wounds.find(w => Math.abs(w.n.dot(nL)) > .7 && Math.abs(w.n.dot(atL) - w.c) < .06 && w.at.distanceTo(atL) < .2);
-    if (!w) { w = { n: nL.clone(), c: nL.dot(atL), depth: 0, at: atL.clone(), dir: ld.clone() }; p.wounds.push(w); if (p.wounds.length > 6) p.wounds.shift(); }
+    if (!w) { w = { n: nL.clone(), c: nL.dot(atL), depth: 0, at: atL.clone(), dir: ld.clone(), cut: 0, t: -1e9 }; w.entry = (hs.length ? hs[0].point.clone() : at.clone()).applyMatrix4(inv); w.dir.addScaledVector(w.n, -w.dir.dot(w.n)).normalize(); p.wounds.push(w); if (p.wounds.length > 6) p.wounds.shift(); }
     w.depth += gain; w.at.lerp(atL, .3); w.c = w.n.dot(w.at);
     const frac = Math.min(1, w.depth / Math.max(.02, thick * .85));
     if (frac >= 1) {
@@ -244,13 +254,72 @@ function makeDummy(scene, renderer, phys, opts) {
       let res = null; for (const k of [0, .3, .6]) { res = cut(part, new THREE.Plane().setFromNormalAndCoplanarPoint(nW, pW.clone().lerp(mid, k)), dirIn, Math.max(speed || 3, 3)); if (res) break; }
       if (res) return { severed: res };
     }
-    events.push({ wound: p.name, kind, obj: part, at: at.clone(), n: plane.normal.clone(), dirIn: dirIn.clone(), depth: w.depth, frac, gain, w, speed: speed || 0 });
+    // open the body up: a real gash, as deep as the wound is (again each time it has got a centimetre deeper)
+    const now = performance.now(), deep = Math.min(w.depth, thick * .85); let carved = null;
+    if (w.dir.lengthSq() > .5 && deep > .012 && deep - w.cut > .010 && (kind === 'slash' || now - w.t > 160)) { w.t = now; carved = gash(p, w, deep, frac); if (carved) w.cut = deep; }
+    if (kind === 'slash') blood += .05 + .5 * Math.min(.3, gain); else blood += gain * .4;
+    // an arm cut most of the way through can't hold it up
+    if (mode === 'stand' && frac > .6 && /^(upper|fore|hand)/.test(p.name)) toRagdoll(dirIn);
+    events.push({ carved: !!(carved || w.cut), arteries: carved ? carved.arteries : [], wound: p.name, kind, obj: part, at: at.clone(), n: plane.normal.clone(), dirIn: dirIn.clone(), depth: w.depth, frac, gain, w, speed: speed || 0 });
     return { depth: w.depth, frac, w };
+  }
+  /* Carve wound w into piece p. The body before its wounds is kept (U.whole) and every wound is cut into that afresh, so a
+     deepening cut stays one clean opening. On the torso the opening runs on into the other half. */
+  function gash(p, w, deep, frac) {
+    const slope = d => Math.min(.42, .1 + .004 / Math.max(d, .012) + .16 * Math.min(1, w.depth / .12)), out = { arteries: [] };
+    const carveInto = (q, W) => {
+      const U = q.obj.userData; if (!U.src) return false;                              // (hands keep the drawn cut)
+      if (!U.whole) U.whole = U.src; if (!U.gashes) U.gashes = []; const g0 = U.gashes.find(g => g.w === w);
+      if (g0) Object.assign(g0, W); else { U.gashes.push(Object.assign({ w }, W)); if (U.gashes.length > 5) { U.gashes.sort((a, b) => b.deep - a.deep); U.gashes.pop(); } }
+      let src = U.whole, any = false;
+      for (const g of U.gashes) { const r = SLICER.carve(src, g.apex, g.into, g.n, g.slope); if (!r) continue; src = r.solids; if (g.w === w) { any = true; for (const a of r.arteries) out.arteries.push({ p: a.p.clone().applyMatrix4(q.obj.matrixWorld), r: a.r, obj: q.obj }); } }
+      if (!any) return false;
+      U.src = src; U.key = null; U.open = true; MONKEY.dress(q.obj); events.push({ redress: q.name, obj: q.obj }); return true;
+    };
+    const W = { apex: w.entry.clone().addScaledVector(w.dir, deep), into: w.dir.clone(), n: w.n.clone(), deep, slope: slope(deep) };
+    if (!carveInto(p, W)) return null;
+    if (/^torso/.test(p.name)) {
+      const j = joints.find(j => j.lock && (j.a === p || j.b === p)), mate = j ? (j.a === p ? j.b : j.a) : mode === 'stand' ? pieces.find(q => q.name === (p.name === 'torsoL' ? 'torsoR' : 'torsoL')) : null;
+      if (mate && pieces.includes(mate)) {
+        const m = new THREE.Matrix4().copy(mate.obj.matrixWorld).invert().multiply(p.obj.matrixWorld);
+        if (!carveInto(mate, { apex: W.apex.clone().applyMatrix4(m), into: W.into.clone().transformDirection(m), n: W.n.clone().transformDirection(m), deep, slope: W.slope })) open(mate);
+      }
+    }
+    return out;
+  }
+  /* Organs that a big cut has set loose slide out: whole lumps (never ones the blade went through) near the opening become
+     pieces of their own. The brain can drop out of the smaller part of a split head. */
+  function spill(obj, plane, dir) {
+    const U = obj.userData, L = U.src; if (!L || !U.section || pieces.length > MAX_PIECES - 3) return;
+    const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert(), pl = plane.clone().applyMatrix4(inv), head = /^head/.test(U.name || ''), max = head ? 1 : 2; let n = 0;
+    const take = (o, g, caps) => {
+      const c = new V3(); for (let i = 0; i < g.pos.length; i += 3) { c.x += g.pos[i]; c.y += g.pos[i + 1]; c.z += g.pos[i + 2]; } c.multiplyScalar(3 / g.pos.length);
+      const shift = a => { const q = a.slice(); for (let i = 0; i < q.length; i += 3) { q[i] -= c.x; q[i + 1] -= c.y; q[i + 2] -= c.z; } return q; };
+      const G = new THREE.Group(); G.userData.src = [Object.assign({}, o, { g: Object.assign({}, g, { pos: shift(g.pos) }) })].concat(caps.map(k => Object.assign({}, k, { g: Object.assign({}, k.g, { pos: shift(k.g.pos) }) })));
+      G.userData.open = true; G.userData.view = view; G.userData.name = 'organ'; MONKEY.dress(G); obj.updateMatrixWorld(true); G.position.copy(c.clone().applyMatrix4(obj.matrixWorld)); G.quaternion.copy(obj.quaternion); scene.add(G);
+      const q = addPiece(G, 'organ', .35, false), b = obj.userData.piece.body, out = plane.normal.clone().multiplyScalar(plane.distanceToPoint(G.position) > 0 ? -1 : 1);
+      q.body.velocity.set(b.velocity.x + out.x * .9 + dir.x * .5, b.velocity.y + Math.max(.2, out.y * .9), b.velocity.z + out.z * .9 + dir.z * .5); q.body.angularVelocity.set(Math.random() * 4 - 2, Math.random() * 4 - 2, Math.random() * 4 - 2);
+      q.body.collisionFilterMask &= ~(phys.G.SWORD | phys.G.DUMMY); q.ghost = performance.now() + 400; q.soft = true; q.body.linearDamping = .35; q.body.angularDamping = .7;
+      events.push({ spill: 'organ', obj: G, from: obj, body: q.body }); n++;
+    };
+    if (head) { const o = L.find(o => o.name === 'brain' && !o.isCap); if (o && Math.random() < .6) { const caps = L.filter(k => k.name === 'brain' && k.isCap); U.src = L.filter(k => k.name !== 'brain'); take(o, o.g, caps); } }
+    else {
+      const o = L.find(o => o.name === 'organs' && !o.isCap); if (!o) return;
+      const all = SLICER.lumps(o.g), capL = L.filter(k => k.name === 'organs' && k.isCap).flatMap(k => SLICER.lumps(k.g).map(g => Object.assign({}, k, { g }))), box = g => new THREE.Box3().setFromArray(g.pos), left = [];
+      const near = all.map(g => { const b = box(g), s = b.getSize(new V3()); let d = 1e9; for (let i = 0; i < g.pos.length; i += 9) d = Math.min(d, Math.abs(pl.normal.x * g.pos[i] + pl.normal.y * g.pos[i + 1] + pl.normal.z * g.pos[i + 2] + pl.constant)); return { g, b, d, v: s.x * s.y * s.z }; }).sort((a, b) => a.d - b.d), used = new Set();
+      for (const x of near) {
+        if (n >= max || x.d > .05 || x.d < .0004 || x.v < 1.2e-5 || x.v > 1.1e-3) { left.push(x.g); continue; }   // (touching the plane: the blade went through it)
+        const cs = capL.filter(k => !used.has(k) && x.b.clone().expandByScalar(.002).containsBox(box(k.g))); cs.forEach(k => used.add(k)); take(o, x.g, cs);
+      }
+      if (n) U.src = L.filter(k => k.name !== 'organs').concat(left.map(g => Object.assign({}, o, { g })), capL.filter(k => !used.has(k)));
+    }
+    if (n) { MONKEY.dress(obj); events.push({ redress: 'spill', obj }); }
   }
   // a stab: the tip went in here (the sword holds itself in; see sword.js)
   function stab(part, at, axis, speed) {
     const p = part.userData.piece; if (!p || !pieces.includes(p)) return null;
     if (mode === 'stand' && speed > 4.5) toRagdoll(axis);
+    blood += .16 + .03 * speed;
     events.push({ stab: p.name, obj: part, at: at.clone(), axis: axis.clone(), speed });
     return p;
   }
@@ -279,13 +348,17 @@ function makeDummy(scene, renderer, phys, opts) {
   /* ---------- per frame ---------- */
   function preStep(dt, watchPos) {
     watch = watchPos || null;
+    if (mode === 'rag' && limp && (limp.t -= dt) > 0) for (const p of pieces) {
+      if (!/^torso/.test(p.name) || p.soft) continue; const q = p.body.quaternion, up = new V3(0, 1, 0).applyQuaternion(new Q(q.x, q.y, q.z, q.w)); if (up.y < .5) continue;
+      const w = p.body.angularVelocity, k = 9 * dt; w.x += limp.dir.z * k; w.z -= limp.dir.x * k; p.body.velocity.x += limp.dir.x * dt * 2.5; p.body.velocity.z += limp.dir.z * dt * 2.5; p.body.wakeUp();
+    }
     if (mode === 'stand') { stand(dt); for (const p of pieces) { p.obj.updateMatrixWorld(true); syncBody(p, dt); } }
   }
   function postStep() {
     if (mode === 'stand') return;
     const now = performance.now();
     for (const p of pieces) {
-      if (p.ghost && now > p.ghost && !p.lodged) { p.body.collisionFilterMask |= phys.G.SWORD; p.ghost = 0; }
+      if (p.ghost && now > p.ghost && !p.lodged) { p.body.collisionFilterMask |= phys.G.SWORD | phys.G.DUMMY; p.ghost = 0; }
       p.obj.position.set(p.body.position.x, p.body.position.y, p.body.position.z);
       p.obj.quaternion.set(p.body.quaternion.x, p.body.quaternion.y, p.body.quaternion.z, p.body.quaternion.w);
       if (p.body.position.y < -20) { removePiece(p); }
@@ -303,5 +376,5 @@ function makeDummy(scene, renderer, phys, opts) {
     if (best) best.body.applyImpulse(new C.Vec3(impulse.x, impulse.y, impulse.z), new C.Vec3(point.x, point.y, point.z));
   }
   build();
-  return { preStep, postStep, cut, wound, stab, pieceOf, ghostSword, setView, get view() { return view; }, cutTargets, partOfBody, reset, shove, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
+  return { preStep, postStep, cut, wound, stab, pieceOf, ghostSword, setView, get view() { return view; }, get blood() { return blood; }, cutTargets, partOfBody, reset, shove, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
 }

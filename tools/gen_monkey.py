@@ -305,7 +305,7 @@ def torso():
         mu(ell((s * .172, .15, -.026), (.03, .035, .02)), fan((s * .13, .185, -.03)), .0075); mu(ell((s * .176, .15, .028), (.03, .035, .022)), fan((s * .13, .185, .03)), .0075)   # the deltoid's root, front and back
         mu(cap((s * .044, .31, .018), (s * .012, .2, -.055), .008), (s * .28, 1, .55), .0085); mu(cap((s * .009, .31, -.05), (s * .009, .21, -.056), .006), (0, 1, 0), .005)   # sternomastoid, strap muscles
         mu(cap((s * .03, .31, .05), (s * .04, .24, .055), .014), (s * .1, -1, 0), .008); mu(cap((s * .05, .29, -.0), (s * .055, .22, -.01), .007), (s * .2, -1, 0), .006)       # neck
-    md = np.maximum(M.wrap(base, bul, .0055), wide + .0012)
+    md = np.maximum(M.wrap(base, bul, .0055), np.maximum(wide + .0012, sk + .005 - .0 * Y - np.where(np.abs(Y) > .27, 0, .02)))
     line = lambda p, n: np.maximum(ss(.0085, .003, np.abs(p[:, 0])) * (p[:, 2] < 0) * (p[:, 1] < .15) * (p[:, 1] > -.2), .9 * ss(-.225, -.262, p[:, 1]) * (p[:, 2] < .03))
     muscle_surface(P, 'muscle', g, M, md, 8000, extra=line)
     # ---------- the cavity's lining: seen from inside, so it faces inward; a hole in every layer around it
@@ -349,7 +349,7 @@ def torso():
         g.add(S, tube([(s * .018, -.18, .076, .011), (s * .045, -.2, .06, .013)]), .008)
         g.add(S, tube([(s * .078, -.225, -.01, .014), (s * .05, -.242, -.052, .0085), (s * .008, -.246, -.07, .0095)]), .006); g.add(S, tube([(s * .078, -.225, .0, .013), (s * .062, -.272, .022, .0105), (s * .03, -.272, -.03, .007), (s * .01, -.252, -.066, .007)]), .006)
     g.add(S, tube([(0, -.185, .074, .021), (0, -.225, .078, .016), (0, -.262, .062, .008)]), .006)                                                  # sacrum
-    allb = np.minimum(S, Ct); allb = np.maximum(allb, wide + .0085); allb = np.maximum(allb, np.maximum(-.288 - Y, Y - .308))
+    allb = np.minimum(S, Ct); allb = np.maximum(allb, smax(wide, np.maximum(-.302 - Y, Y - .318), .02) + .0085); allb = np.maximum(allb, np.maximum(-.288 - Y, Y - .308))
     emit(P, 'bones', 'bone', 'innards', g, allb, 15000, lambda p, n: mix(np.tile(BONE, (len(p), 1)), np.tile(CART, (len(p), 1)), (g.at(Ct, p) < g.at(S, p)).astype(F) * .85), kind=K['bone'], cap=(K['bonecut'], None), layer=3, ao=.6)
     cord = canal + .0008; cord = np.maximum(cord, np.maximum(-.23 - Y, Y - .305)); emit(P, 'cord', 'organ', 'innards', g, cord, 300, lin('e8cfae'), kind=K['organ'], cap=(K['organ'], lin('ecd9b8')), layer=5, ao=0)
     # ---------- organs, packed with a thin gap between them
@@ -378,7 +378,7 @@ def torso():
     tr = g.eval(tube([(0, .312, -.012, .0088), (0, .2, -.012, .0088), (0, .125, .012, .0088)], 5), .03) + .0009 * np.sin(Y * 900); org(None, 'd9c3a6', field=tr); org(tube([(0, .31, .004, .0055), (0, .2, .004, .0055), (-.004, .06, .038, .006), (-.03, -.03, .016, .0065)], 5), 'b0605a')   # windpipe, gullet
     d1 = g.full(); d2 = g.full(); lab = np.zeros(g.shape, np.uint8)
     for i, o in enumerate(O): near = o < d1; d2 = np.where(near, d1, np.minimum(d2, o)); lab = np.where(near, i, lab).astype(np.uint8); d1 = np.minimum(d1, o)
-    od = np.maximum(d1, .0022 - (d2 - d1)); od = np.maximum(od, np.maximum(room, -.27 - Y)); od = np.maximum(od, .0015 - allb); od = np.maximum(od, Y - .306)
+    od = np.maximum(d1, .0048 - (d2 - d1)); od = np.maximum(od, np.maximum(room, -.27 - Y)); od = np.maximum(od, .0015 - allb); od = np.maximum(od, Y - .306)
     cols = np.array(col)
     def ocol(p, n): q = np.clip(np.round((p - g.lo) / g.h).astype(int), 0, g.n - 1); return cols[lab[q[:, 0], q[:, 1], q[:, 2]]]
     emit(P, 'organs', 'organ', 'innards', g, od, 13000, ocol, kind=K['organ'], cap=(K['organ'], None), layer=4, ao=.6)
@@ -444,7 +444,7 @@ def fore():
         emit(P, nm, 'band', 'trim', gb, np.sqrt(np.maximum(np.abs(CB - .0012) - .001, 0) ** 2 + np.maximum(np.abs(YB - yc) - .0042, 0) ** 2) - .0014, 420, lin(hx), cap=(K['cloth'], lin(hx)), layer=0, ao=.2)
     zf = float(gb.ax[2][np.argmax(CB[len(gb.ax[0]) // 2, np.argmin(abs(gb.ax[1] - .2365)), :] < 0)])
     for nm, h3, dz, hx in (('case', (.0145, .0135, .005), .001, '3d4146'), ('dial', (.0105, .0095, .005), -.0012, '6fc3b8')): D3 = gb.full(); gb.add(D3, box((0, .2365, zf + dz), h3, .0028)); emit(P, nm, 'band', 'trim', gb, D3, 120, lin(hx), cap=(K['cloth'], lin(hx)), layer=0, ao=0)
-    sk = np.maximum(g.eval(tube([(0, -.02, 0, .04), (0, .07, 0, .0435), (0, .17, 0, .0365), (0, .26, 0, .0295), (0, .318, 0, .0285)]), .05), Y - .315)
+    sk = np.maximum(g.eval(tube([(0, -.012, 0, .033), (0, .07, 0, .042), (0, .17, 0, .0365), (0, .26, 0, .0295), (0, .318, 0, .0285)]), .05), Y - .315)
     emit(P, 'skin', 'outer', 'pelt', g, sk, 420, GREEN, uv=lambda v, n, c, f: (v, n, c, np.stack([np.arctan2(v[:, 2], v[:, 0]) * .03, v[:, 1]], 1) * 4.2, f), cap=(K['fat'], FAT), layer=1, ao=.3)
     b = g.eval(tube([(0, -.012, 0, .024), (0, .08, 0, .025), (0, .2, 0, .0185), (0, .3, 0, .0175)]), .05); M = Muscles(g, b)
     for i in range(8):
