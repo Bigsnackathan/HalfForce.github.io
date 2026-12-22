@@ -251,7 +251,7 @@ const MONKEY = (() => {
        s.hands[i] (0 left, 1 right): { pos (palm centre), quat (hand frame: fingers -z, palm -y), grip, trig } or null;
        s.skip: parts not to touch (taken over by physics). */
     function pose(s, dt) {
-      const skip = s.skip || {};
+      const skip = s.skip || {}, K = s.K || 1; if (s.K) for (const k in P) P[k].scale.setScalar(K);
       if (!skip.head) { P.head.position.copy(s.headPos); P.head.quaternion.copy(s.headQuat); }
       for (const k of ['torsoL', 'torsoR']) if (!skip[k]) { P[k].position.copy(s.torsoPos); P[k].quaternion.copy(s.torsoQuat); }
       const right = new V3(1, 0, 0).applyQuaternion(s.torsoQuat), fwd = new V3(0, 0, -1).applyQuaternion(s.torsoQuat), up = new V3(0, 1, 0).applyQuaternion(s.torsoQuat);
@@ -259,17 +259,17 @@ const MONKEY = (() => {
         const H = s.hands[i]; if (!H) return;
         const U = P[side < 0 ? 'upperL' : 'upperR'], F = P[side < 0 ? 'foreL' : 'foreR'], HD = P[side < 0 ? 'handL' : 'handR'];
         if (skip[U.userData.part] && skip[F.userData.part] && skip[HD.userData.part]) return;
-        const S = D.SHOULDER.clone().multiply(new V3(side, 1, 1)).applyQuaternion(s.torsoQuat).add(s.torsoPos);
+        const S = D.SHOULDER.clone().multiplyScalar(K).multiply(new V3(side, 1, 1)).applyQuaternion(s.torsoQuat).add(s.torsoPos);
         const fwdH = new V3(0, 0, -1).applyQuaternion(H.quat);
-        const Wr = H.pos.clone().addScaledVector(fwdH, -D.WRIST);
+        const Wr = H.pos.clone().addScaledVector(fwdH, -D.WRIST * K);
         let Dv = Wr.clone().sub(S); let d = Dv.length(); Dv.divideScalar(d || 1);
         // the player's arms stretch to reach the controllers (as in Gorilla Tag: your real reach is longer than the
         // monkey's arms); the dummy's don't
         let k = 1;
-        if (opts.stretch && d > (D.UP + D.FORE) * .97) k = Math.min(opts.stretch, d / ((D.UP + D.FORE) * .97));
-        const UPk = D.UP * k, FOk = D.FORE * k;
-        U.scale.y = F.scale.y = k;
-        const reach = UPk + FOk - .002; if (d > reach) d = reach; if (d < .08) d = .08;
+        if (opts.stretch && d > (D.UP + D.FORE) * .97 * K) k = Math.min(opts.stretch, d / ((D.UP + D.FORE) * .97 * K));
+        const UPk = D.UP * k * K, FOk = D.FORE * k * K;
+        U.scale.y = F.scale.y = k * K;
+        const reach = UPk + FOk - .002; if (d > reach) d = reach; if (d < .08 * K) d = .08 * K;
         const Wc = S.clone().addScaledVector(Dv, d);
         const pole = up.clone().multiplyScalar(-1).addScaledVector(right, side * .9).addScaledVector(fwd, -.35).normalize();
         const perp = pole.clone().addScaledVector(Dv, -pole.dot(Dv)).normalize();
@@ -279,7 +279,7 @@ const MONKEY = (() => {
         if (!skip[U.userData.part]) between(U, S, E, sv);
         if (!skip[F.userData.part]) between(F, E, Wc, sv);
         if (!skip[HD.userData.part]) {
-          HD.position.copy(Wc).addScaledVector(fwdH, D.WRIST); HD.quaternion.copy(H.quat);
+          HD.position.copy(Wc).addScaledVector(fwdH, D.WRIST * K); HD.quaternion.copy(H.quat);
           const k = Math.min(1, (dt || .016) * 18);
           grip[i] += ((H.grip || 0) - grip[i]) * k; trig[i] += ((H.trig || 0) - trig[i]) * k;
           HD.userData.fingers.forEach(([f, j], n) => { const c = n === 0 ? trig[i] : grip[i]; f.rotation.x = -.15 - c * 1.25; j.rotation.x = -.2 - c * 1.3; });

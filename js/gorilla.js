@@ -30,6 +30,8 @@ function makeGorilla(world, opts) {
   const hand = () => ({ last: new V3(), cur: new V3(), touching: false, was: false, first: new V3(), n: new V3(0, 1, 0), mat: null, ready: false });
   const S = { vel: new V3(), hands: [hand(), hand()], lastHead: null, hist: [], lastRig: new V3(), grounded: false, events: [] };
 
+  // your size (the owner's menu): everything about your body grows with it
+  const base = Object.assign({}, C); function fit() { const k = POW.size; for (const n of ['maxArm', 'unstick', 'handR', 'headR', 'feetR']) C[n] = base[n] * k; C.jumpMul = base.jumpMul * Math.min(2, POW.jump); C.maxJump = base.maxJump * POW.jump * Math.sqrt(k); C.gravity = base.gravity * POW.grav; }
   const t1 = new V3(), t2 = new V3(), mv = new V3(), off = new V3();
 
   // where a hand wants to be: the controller, held within arm's reach of the head
@@ -55,14 +57,14 @@ function makeGorilla(world, opts) {
     }
     return { move: out, grounded };
   }
-  const feetAt = (head, feetY, out) => out.set(head.x, Math.min(feetY + C.feetR, head.y - .05), head.z);
+  const feetAt = (head, feetY, out) => out.set(head.x, Math.min(feetY + C.feetR, head.y - .05 * POW.size), head.z);
 
   /* dt: seconds; rig: the Object3D holding the camera (moved here); head: camera world position (read live);
      ctrls: [left, right] controller world positions or null when not tracked;
      floorOff: where your real floor is relative to the rig (rig.y + floorOff = the bottom of the feet sphere).
      Returns contact events. */
   function update(dt, rig, getHead, ctrls, floorOff) {
-    floorOff = floorOff || 0;
+    floorOff = floorOff || 0; fit();
     S.events.length = 0;
     if (dt <= 0) return S.events;
     let head = getHead(t1).clone();

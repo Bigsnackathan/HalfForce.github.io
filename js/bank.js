@@ -4,12 +4,12 @@
 const BANK = (() => {
   const KEY = 'halfforce.save.1', EACH = 5;
   const FRESH = () => ({
-    o: 0, k: 0, arms: { longsword: 1 }, arm: 'longsword', carry: 'right', sidearm: true, wear: {}, on: { hat: null, face: null, neck: null, back: null },
+    o: 0, k: 0, arms: { longsword: 1 }, arm: 'longsword', carry: 'right', sidearm: true, guns: {}, gun: null, cheat: { size: 1, dmg: 1, speed: 1, jump: 1, moon: false, fly: false, endless: false, rapid: false, slow: false }, wear: {}, on: { hat: null, face: null, neck: null, back: null },
     name: 'Gambo', fur: 0, cloth: 0, downs: 0, kills: 0,
     set: { vol: 8, blood: 1, slow: true, turn: 0, buzz: true, shade: true, tag: true, fresh: 0 },
   });
   let S = FRESH(); const subs = [];
-  try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j) S = Object.assign(FRESH(), j, { on: Object.assign(FRESH().on, j.on), set: Object.assign(FRESH().set, j.set) }); } catch (e) {}
+  try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j) S = Object.assign(FRESH(), j, { on: Object.assign(FRESH().on, j.on), set: Object.assign(FRESH().set, j.set), cheat: Object.assign(FRESH().cheat, j.cheat) }); } catch (e) {}
   let t = 0; const write = () => { t = 0; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
   const save = () => { if (!t) t = setTimeout(write, 200); for (const f of subs) f(S); };
   addEventListener('pagehide', () => { if (t) write(); });

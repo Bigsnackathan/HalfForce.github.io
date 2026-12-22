@@ -72,6 +72,15 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
   const chambered = new THREE.Group(); slide.add(chambered); chambered.position.set(0, BORE, -.0345);
   for (const g of [slide, trigger, hammer, stop]) { const k = g === slide ? g.children.filter(o => o.userData.keep || o === chambered) : []; MONKEY.bake(g, k); } MONKEY.bake(gun, [slide, trigger, hammer, stop]);
   scene.add(gun);
+  /* The owner's guns (arsenal.js) stand in for the pistol: the same hands, recoil and bullets, another model, no magazine. */
+  const own = gun.children.map(o => [o, o.visible]), others = {}, PLAIN = ['slide', 'poly', 'steel', 'tread'].map(k => [M[k], M[k].color.clone(), M[k].metalness, M[k].roughness]); let kind = null;
+  function setKind(id) {
+    const d = id && ARSENAL.by[id] || null; if (d === kind) return false; if (S.where === 'loose') { S.where = 'holster'; park(item, -58); } S.role = null; if (d && !d.pistol && S.mag) S.mag.obj.visible = false; kind = d; const alt = d && !d.pistol;
+    for (const [o, v] of own) o.visible = v && !alt; for (const k in others) others[k].visible = false; if (alt) { if (!others[d.id]) gun.add(others[d.id] = ARSENAL.model(d.id)); others[d.id].visible = true; }
+    for (const [m, c, me, r] of PLAIN) { m.color.copy(c); m.metalness = me; m.roughness = r; } if (d && d.pistol) { M.slide.color.copy(lin(0xe9b04a)); M.slide.metalness = 1; M.slide.roughness = .22; M.poly.color.copy(lin(0x141416)); M.tread.color.copy(lin(0xe6d9b8)); M.steel.color.copy(lin(0xf4d58a)); }
+    const h = alt ? SLUNG : HIP; HOLSTER.p.copy(h.p); HOLSTER.q.copy(h.q); flash.position.set(...(alt ? d.muzzle : [0, BORE, MUZZLE])); S.wait = 0; S.x = S.vx = 0; S.lock = false; if (!alt) { S.chamber = 'live'; S.cocked = true; } return true;
+  }
+  const long = () => kind && !kind.pistol, K = () => POW.size, NEAR = () => Math.max(.7, POW.size);
 
   /* ---------- cartridges and magazines ---------- */
   // a cartridge along -z, its middle at the origin: rim, extractor groove, case, bullet; and the empty case
@@ -115,7 +124,7 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
   for (let i = 0; i < 6; i++) buildMag(); seat(mags[0]);
   function park(it, y) { it.parked = true; it.body.position.set(0, y || -60, 0); it.body.velocity.set(0, 0, 0); it.body.sleep(); }
   function seat(mag) { S.mag = mag; mag.where = 'gun'; mag.t = 0; mag.free = false; mag.v = 0; mag.obj.visible = true; park(mag.item, -61 - mags.indexOf(mag)); }
-  const toWorld = (l, v) => (v || new V3()).copy(l).applyQuaternion(S.quat).add(S.pos), toGun = p => p.clone().sub(S.pos).applyQuaternion(q0.copy(S.quat).invert());
+  const toWorld = (l, v) => (v || new V3()).copy(l).multiplyScalar(K()).applyQuaternion(S.quat).add(S.pos), toGun = p => p.clone().sub(S.pos).applyQuaternion(q0.copy(S.quat).invert()).divideScalar(K());
   const dirW = l => l.clone().applyQuaternion(S.quat);
   // let a magazine go free in the world where it is
   function freeMag(mag, vel) { if (S.mag === mag) S.mag = null; mag.where = 'loose'; const b = mag.item.body, o = mag.obj; mag.item.parked = false; b.position.set(o.position.x, o.position.y, o.position.z); b.quaternion.set(o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w); b.velocity.set(vel.x, vel.y, vel.z); b.angularVelocity.set(rnd(-2, 2), rnd(-1, 1), rnd(-2, 2)); b.wakeUp(); mag.born = performance.now(); }
@@ -123,7 +132,8 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
   function freshMag() { const held = props.held.map(h => h && h.item.mag); let m = mags.find(m => m.where === 'spare'); if (!m) m = mags.filter(m => m.where === 'loose' && !held.includes(m)).sort((a, b) => a.born - b.born)[0]; if (!m) return null; m.n = CAP; show(m); m.obj.visible = true; m.where = 'loose'; return m; }
 
   /* ---------- the belt: holster on the right hip, pouch on the left ---------- */
-  const HOLSTER = { p: new V3(.19, -.135, -.07), q: new Q().setFromEuler(new THREE.Euler(-1.42, 0, -.1)) }, POUCH = { p: new V3(-.172, -.15, -.095), q: new Q().setFromEuler(new THREE.Euler(.05, .35, .08)) };
+  const HIP = { p: new V3(.19, -.135, -.07), q: new Q().setFromEuler(new THREE.Euler(-1.42, 0, -.1)) }, SLUNG = { p: new V3(-.155, .2, .235), q: new Q().setFromRotationMatrix(new THREE.Matrix4().lookAt(new V3(), new V3(.5, -.84, .02), new V3(.84, .5, 0))) },   // (long guns ride across the back, butt over the left shoulder)
+    HOLSTER = { p: HIP.p.clone(), q: HIP.q.clone() }, POUCH = { p: new V3(-.172, -.15, -.095), q: new Q().setFromEuler(new THREE.Euler(.05, .35, .08)) };
   const holster = new THREE.Group(), pouch = new THREE.Group(); scene.add(holster, pouch);
   {
     const ring = (z, hw, y0, y1) => { const r = [], c = .006; for (const [x, y] of [[hw, y0 + c], [hw, y1 - c], [hw - c, y1], [-hw + c, y1], [-hw, y1 - c], [-hw, y0 + c], [-hw + c, y0], [hw - c, y0]]) r.push([x, y, z]); return r; };
@@ -132,8 +142,8 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
     MONKEY.bake(holster); MONKEY.bake(pouch);
     for (const s of [-1, 1]) { const g = new THREE.Group(); mesh(slab([[-.0165, .0], [.0165, 0], [.0165, .03], [.008, .034], [-.0165, .034]], .0205, .001), M.mag, g); const c = mesh(caseG, M.brass, g, .001, .0355, 0), b = mesh(slugG, M.copper, g, .001, .0355, 0); g.position.set(s * .0185, 0, 0); MONKEY.bake(g); pouch.add(g); }
   }
-  function mount(o, at, d) { o.quaternion.copy(avatar.torsoQuat).multiply(at.q); o.position.copy(at.p).applyQuaternion(avatar.torsoQuat).add(avatar.torsoPos); }
-  const hipPos = at => at.p.clone().applyQuaternion(avatar.torsoQuat).add(avatar.torsoPos);
+  function mount(o, at, d) { o.quaternion.copy(avatar.torsoQuat).multiply(at.q); o.scale.setScalar(K()); o.position.copy(at.p).multiplyScalar(K()).applyQuaternion(avatar.torsoQuat).add(avatar.torsoPos); }
+  const hipPos = at => at.p.clone().multiplyScalar(K()).applyQuaternion(avatar.torsoQuat).add(avatar.torsoPos);
 
   /* ---------- hands ---------- */
   const SLIDE_AT = new V3(0, .066, .022), STEADY_AT = new V3(-.004, -.012, -.022), BASE_AT = MC.clone().addScaledVector(UP, -MAGLEN / 2 - .004);
@@ -142,14 +152,14 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
   function tryGrab(i, p, quat) {
     if (!worn && S.where !== 'hand') return false;
     if (S.where === 'hand') {
-      if (i === S.main) return true; if (S.role) return false; const l = toGun(p), opt = [];
+      if (i === S.main) return true; if (S.role) return false; const l = toGun(p), opt = []; if (long()) { const f = v0.set(...kind.fore), z = clamp(l.z, f.z - .1, f.z + .12); if (Math.hypot(l.x, l.y - f.y, l.z - z) > .13) return false; S.role = 'steady'; S.other = 1 - S.main; S.from = l.clone(); S.x0 = 0; out({ kind: 'touch', hand: i }); return true; }
       const z = clamp(l.z, -.11, .045), ds = Math.hypot(l.x, l.y - .068, l.z - z); if (ds < .062 && l.y > .03) opt.push(['slide', ds - .01]);
       if (S.mag) { const d = l.distanceTo(BASE_AT.clone().addScaledVector(UP, -S.mag.t)); if (d < .06) opt.push(['mag', d]); } { const d = l.distanceTo(STEADY_AT); if (d < .085) opt.push(['steady', d + .015]); }
       opt.sort((a, b) => a[1] - b[1]); if (opt.length) { S.role = opt[0][0]; S.other = 1 - S.main; S.from = l.clone(); S.x0 = S.x; if (S.mag) S.t0 = S.mag.t; out({ kind: 'touch', hand: i }); return true; }
     } else {
-      const g = S.where === 'holster' ? hipPos(HOLSTER) : S.pos; if (Math.min(p.distanceTo(g), S.where === 'loose' ? p.distanceTo(toWorld(SLIDE_AT.clone().setZ(-.04))) : 9) < (S.where === 'holster' ? .15 : .1)) { S.where = 'hand'; S.main = i; S.role = null; S.ready = false; park(item, -58); S.blend = 0; S.fromP = S.pos.clone(); S.fromQ = S.quat.clone(); out({ kind: 'draw', hand: i }); return true; }
+      const g = S.where === 'holster' ? hipPos(HOLSTER) : S.pos; if (Math.min(p.distanceTo(g), S.where === 'loose' ? p.distanceTo(toWorld(SLIDE_AT.clone().setZ(-.04))) : 9) < (S.where === 'holster' ? .15 : .1) * NEAR()) { S.where = 'hand'; S.main = i; S.role = null; S.ready = false; park(item, -58); S.blend = 0; S.fromP = S.pos.clone(); S.fromQ = S.quat.clone(); out({ kind: 'draw', hand: i }); return true; }
     }
-    if (!props.held[i] && p.distanceTo(hipPos(POUCH)) < .13) { const m = freshMag(); if (!m) return false; holdMag(i, m, p, quat); out({ kind: 'magout', hand: i }); return true; }
+    if (!long() && !props.held[i] && p.distanceTo(hipPos(POUCH)) < .13 * NEAR()) { const m = freshMag(); if (!m) return false; holdMag(i, m, p, quat); out({ kind: 'magout', hand: i }); return true; }
     return false;
   }
   // put a magazine in hand i the way you'd hold it to load: bullets forward, its top out past the thumb
@@ -160,21 +170,27 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
     if (S.role && i === S.other) { S.role = null; return; }
     if (i !== S.main) return;
     if (S.role === 'steady') { S.main = S.other; S.role = null; S.ready = false; return; }        // it stays in the other hand
-    S.role = null; const h = hipPos(HOLSTER); if (S.pos.distanceTo(h) < .2) { S.where = 'holster'; S.main = -1; out({ kind: 'holster', hand: i }); return; }
+    S.role = null; const h = hipPos(HOLSTER); if (S.pos.distanceTo(h) < (long() ? .3 : .2) * NEAR()) { S.where = 'holster'; S.main = -1; out({ kind: 'holster', hand: i }); return; }
     S.where = 'loose'; S.main = -1; item.parked = false; body.position.set(S.pos.x, S.pos.y, S.pos.z); body.quaternion.set(S.quat.x, S.quat.y, S.quat.z, S.quat.w); const v = S.vel.clone(); if (v.length() > 9) v.setLength(9); body.velocity.set(v.x, v.y, v.z); body.angularVelocity.set(0, 0, 0); body.wakeUp();
   }
   const holds = i => S.where === 'hand' && (i === S.main ? 'main' : S.role && i === S.other ? S.role : null);
-  function dropMag() { const m = S.mag; if (!m || S.where !== 'hand' || (S.role === 'mag')) return; if (m.t < .004) out({ kind: 'magdrop' }); m.free = true; m.v = Math.max(m.v || 0, .35); m.t = Math.max(m.t, .004); }
+  function dropMag() { const m = S.mag; if (!m || long() || S.where !== 'hand' || (S.role === 'mag')) return; if (m.t < .004) out({ kind: 'magdrop' }); m.free = true; m.v = Math.max(m.v || 0, .35); m.t = Math.max(m.t, .004); }
   function slideStop() { if (S.lock) { S.lock = false; out({ kind: 'release' }); } }
 
   /* ---------- how it works ---------- */
   function strip() { const m = S.mag; if (S.chamber || !m || m.t > .004 || !m.n) return; m.n--; show(m); S.chamber = 'live'; }
   function throwOut() { if (!S.chamber) return; const live = S.chamber === 'live', v = dirW(new V3(rnd(1.5, 2.3), rnd(1.2, 1.9), rnd(.15, .7))).add(S.vel); eject(live, toWorld(PORT.clone().setZ(PORT.z + S.x * .4)), S.quat, live ? v.multiplyScalar(.6) : v); S.chamber = null; }
   function atRear() { throwOut(); S.cocked = true; if (!S.racked) { S.racked = true; out({ kind: 'rear' }); } }
+  // one of the owner's: straight from the chamber, as fast as it's made to
+  function blast() {
+    const d = kind, n = d.pellets || 1, p = toWorld(v1.set(...d.muzzle)).clone(); S.shots++; S.wait = 1 / (d.rate * (POW.rapid ? 2 : 1));
+    for (let i = 0; i < n; i++) { const a = rnd(0, 6.283), r = (d.spread || 0) * Math.sqrt(Math.random()); launch(p, dirW(new V3(Math.cos(a) * r, Math.sin(a) * r, -1).normalize()), d.dmg, d.speed); }
+    const dir = dirW(new V3(0, 0, -1)), two = S.role === 'steady', k = d.kick * (two ? .62 : 1); S.vk += k * 5; S.vb += k * .9; S.flash = .045 + Math.min(.03, d.kick * .012); S.roll = rnd(0, 6.28); puff(p, dir, d.auto ? 1 : 5); eject(false, toWorld(v1.set(...d.port)), S.quat, dirW(new V3(rnd(1.5, 2.3), rnd(1.2, 1.9), rnd(.15, .7))).add(S.vel)); out({ kind: 'fire', pos: p, dir, two, gun: d });
+  }
   function fire() {
     S.cocked = false; if (S.chamber !== 'live') { out({ kind: 'dry' }); return; }
-    S.chamber = 'spent'; S.shots++; const d = dirW(new V3(0, 0, -1)), p = toWorld(new V3(0, BORE, MUZZLE)); launch(p, d); S.vx = 3.4; S.auto = true;
-    const two = S.role === 'steady'; S.vk += two ? 3.1 : 5.4; S.vb += two ? .55 : .9; S.flash = .045; S.roll = rnd(0, 6.28); puff(p, d, 3); puff(toWorld(PORT), dirW(new V3(.6, .8, 0)), 1); out({ kind: 'fire', pos: p, dir: d, two });
+    S.chamber = 'spent'; S.shots++; const gk = kind ? kind.kick : 1, d = dirW(new V3(0, 0, -1)), p = toWorld(new V3(0, BORE, MUZZLE)); launch(p, d, kind ? kind.dmg : 1); S.vx = 3.4; S.auto = true;
+    const two = S.role === 'steady'; S.vk += (two ? 3.1 : 5.4) * gk; S.vb += (two ? .55 : .9) * gk; if ((kind || POW.endless) && S.mag) { S.mag.n = CAP; show(S.mag); } S.flash = .045; S.roll = rnd(0, 6.28); puff(p, d, 3); puff(toWorld(PORT), dirW(new V3(.6, .8, 0)), 1); out({ kind: 'fire', pos: p, dir: d, two });
   }
   /* in: [left, right], each { pos (palm), quat (controller grip), aim (where it points), trig, a, b } or null.
      dt: your time. wdt: the world's. */
@@ -184,11 +200,15 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
       const q = h.aim ? h.aim.clone() : h.quat.clone().multiply(GRIP.clone().invert()), p = h.at || h.pos;
       // recoil: a spring at the wrist
       const w = 23; for (let k = 0; k < 2; k++) { const s = dt / 2; S.vk += (-w * w * S.kick - 1.5 * w * S.vk) * s; S.kick += S.vk * s; S.vb += (-w * w * S.back - 1.6 * w * S.vb) * s; S.back += S.vb * s; }
-      q.multiply(q0.setFromAxisAngle(v0.set(1, 0, 0), S.kick)); S.quat.copy(q); S.pos.copy(p).add(v0.set(0, S.kick * .02, S.back).applyQuaternion(q));
+      q.multiply(q0.setFromAxisAngle(v0.set(1, 0, 0), S.kick)); if (long() && S.role === 'steady' && IN[S.other] && !h.aimed) {   // a long gun points from one hand to the other
+        const f = v1.set(...kind.fore).normalize().applyQuaternion(q), to = v2.copy(IN[S.other].pos).sub(p); if (to.length() > .08 * K() && f.angleTo(to.normalize()) < 1.3) q.premultiply(q0.setFromUnitVectors(f, to)); }
+      S.quat.copy(q); S.pos.copy(p).add(v0.set(0, S.kick * .02, S.back).multiplyScalar(K()).applyQuaternion(q));
       if (S.blend < 1) { S.blend = Math.min(1, S.blend + dt * 9); S.pos.lerpVectors(S.fromP, S.pos.clone(), S.blend); S.quat.copy(S.fromQ.clone().slerp(S.quat, S.blend)); }
       S.trig = h.trig; const lh = IN[S.other];
       if (h.a && !S.wasA) dropMag(); if (h.b && !S.wasB) slideStop(); S.wasA = h.a; S.wasB = h.b;
-      if (h.trig < .3) S.ready = true; if (h.trig > .62 && S.ready && S.blend >= 1) { S.ready = false; if (S.x < .0015 && S.cocked) fire(); }
+      S.wait = Math.max(0, (S.wait || 0) - dt); if (h.trig < .3) S.ready = true; const auto = kind ? kind.auto : POW.rapid;
+      if (long()) { if (h.trig > .62 && (S.ready || auto || POW.rapid) && S.blend >= 1 && !S.wait) { S.ready = false; blast(); } }
+      else if (h.trig > .62 && (S.ready || (auto && S.x < .0015 && S.cocked && S.chamber === 'live')) && S.blend >= 1) { S.ready = false; if (S.x < .0015 && S.cocked) fire(); }
       if (S.role && lh) {
         const l = toGun(lh.pos);
         if (S.role === 'slide') { S.x = clamp(S.x0 + l.z - S.from.z, 0, TRAVEL + .002); S.vx = 0; S.auto = false; if (S.x > .004 && S.lock) { S.lock = S.lock && S.x < TRAVEL * .985; } if (S.x < TRAVEL * .3) S.racked = false; if (S.x > TRAVEL * .94) atRear(); if (S.x < TRAVEL * .55 && S.lastX > TRAVEL * .55) strip(); }
@@ -199,7 +219,7 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
         }
       }
       // a magazine in the other hand, brought up to the well: it goes onto the rails and slides
-      if (!S.mag && !S.role) for (const i of [0, 1]) { const k = props.held[i]; if (i === S.main || !k || !k.item.mag || !IN[i]) continue; const m = k.item.mag, r = toGun(m.obj.position).sub(MC), t = -r.dot(UP), off = r.clone().addScaledVector(UP, t).length(), ang = m.obj.quaternion.angleTo(S.quat);
+      if (!S.mag && !S.role && !long()) for (const i of [0, 1]) { const k = props.held[i]; if (i === S.main || !k || !k.item.mag || !IN[i]) continue; const m = k.item.mag, r = toGun(m.obj.position).sub(MC), t = -r.dot(UP), off = r.clone().addScaledVector(UP, t).length(), ang = m.obj.quaternion.angleTo(S.quat);
         if (t > .04 && t < OUT - .004 && off < .032 && ang < .75) { props.drop(i); seat(m); m.t = t; m.free = true; S.role = 'mag'; S.other = i; S.from = toGun(IN[i].pos); S.t0 = t; out({ kind: 'rail', hand: i }); } }
     } else if (S.where === 'holster') { mount(gun, HOLSTER); S.pos.copy(gun.position); S.quat.copy(gun.quaternion); S.trig = 0; S.kick = S.vk = S.back = S.vb = 0; }
     else if (S.where === 'loose') { S.pos.set(body.position.x, body.position.y, body.position.z); S.quat.set(body.quaternion.x, body.quaternion.y, body.quaternion.z, body.quaternion.w); if (S.pos.y < -8) { S.where = 'holster'; park(item, -58); } S.trig = 0; }
@@ -207,7 +227,7 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
     // a loose magazine slides out of the grip by its own weight
     const m = S.mag; if (m && m.free && S.role !== 'mag') { m.v = (m.v || 0) + 9.8 * UP.clone().applyQuaternion(S.quat).y * wdt; m.t += m.v * wdt; if (m.t < 0) { m.t = 0; m.v = 0; } if (m.t > OUT) { placeMag(m); freeMag(m, S.vel.clone().add(UP.clone().applyQuaternion(S.quat).multiplyScalar(-m.v))); } }
     // the slide on its own: blown back by a shot, driven forward by its spring, or held open
-    if (S.role !== 'slide') for (let k = 0, s = wdt / 4; k < 4 && s > 0; k++) {
+    if (S.role !== 'slide' && !long()) for (let k = 0, s = wdt / 4; k < 4 && s > 0; k++) {
       if (S.lock) { S.x = TRAVEL * .965; S.vx = 0; break; }
       S.vx -= 95 * s; if (S.vx < -2.3) S.vx = -2.3; const x1 = S.x; S.x += S.vx * s;
       if (S.x >= TRAVEL) { S.x = TRAVEL; S.vx = Math.min(S.vx, -.2); atRear(); }
@@ -217,19 +237,19 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
     }
     S.lastX = S.x;
     // place everything
-    gun.position.copy(S.pos); gun.quaternion.copy(S.quat); slide.position.z = S.x; trigger.rotation.x = -.36 * clamp(S.trig, 0, 1); trigger.rotation.x *= -1; hammer.rotation.x = S.cocked || S.x > .01 ? .95 : 0; stop.rotation.x = S.lock ? -.14 : 0;
-    chambered.visible = !!S.chamber; chambered.children[chambered.children.length - 1].visible = S.chamber === 'live';
-    if (S.mag) placeMag(S.mag); mount(holster, HOLSTER); mount(pouch, POUCH); { const on = worn || S.where === 'hand'; gun.visible = worn || S.where !== 'holster'; holster.visible = pouch.visible = on; if (S.mag) S.mag.obj.visible = gun.visible; }
+    gun.scale.setScalar(K()); gun.position.copy(S.pos); gun.quaternion.copy(S.quat); slide.position.z = S.x; trigger.rotation.x = -.36 * clamp(S.trig, 0, 1); trigger.rotation.x *= -1; hammer.rotation.x = S.cocked || S.x > .01 ? .95 : 0; stop.rotation.x = S.lock ? -.14 : 0;
+    if (long()) slide.visible = trigger.visible = hammer.visible = stop.visible = false; chambered.visible = !!S.chamber; chambered.children[chambered.children.length - 1].visible = S.chamber === 'live';
+    if (S.mag) placeMag(S.mag); mount(holster, HOLSTER); mount(pouch, POUCH); { const on = worn || S.where === 'hand'; gun.visible = worn || S.where !== 'holster'; holster.visible = pouch.visible = on && !long(); if (S.mag) S.mag.obj.visible = gun.visible && !long(); }
     // loose brass
     loose.forEach((L, i) => { const b = L.body; if (L.still && b.sleepState === 2) return; L.still = b.sleepState === 2; m4.compose(v0.set(b.position.x, b.position.y, b.position.z), q0.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w), ONE); caseI.setMatrixAt(i, L.live ? NIL : m4); for (const o of liveI) o.setMatrixAt(i, L.live ? m4 : NIL); caseI.instanceMatrix.needsUpdate = true; for (const o of liveI) o.instanceMatrix.needsUpdate = true; });
     fly(wdt); glow(dt);
   }
-  function placeMag(m) { m.obj.position.copy(toWorld(v1.copy(MC).addScaledVector(UP, -m.t), v2)); if (m.offset) m.obj.position.add(m.offset); m.obj.quaternion.copy(S.quat); }
+  function placeMag(m) { m.obj.scale.setScalar(K()); m.obj.position.copy(toWorld(v1.copy(MC).addScaledVector(UP, -m.t), v2)); if (m.offset) m.obj.position.add(m.offset); m.obj.quaternion.copy(S.quat); }
 
   /* ---------- bullets in flight ---------- */
-  const SHOTS = 10, SPEED = 130, shots = [], slugI = new THREE.InstancedMesh(slugG, M.copper, SHOTS), streakI = new THREE.InstancedMesh(new THREE.CylinderGeometry(.0042, .0006, 1, 8, 1, true).rotateX(-Math.PI / 2).translate(0, 0, .5), new THREE.MeshBasicMaterial({ color: lin(0xffc46a), transparent: true, opacity: .75, blending: THREE.AdditiveBlending, depthWrite: false }), SHOTS), ray = new THREE.Raycaster();
+  const SHOTS = 28, SPEED = 130, shots = [], slugI = new THREE.InstancedMesh(slugG, M.copper, SHOTS), streakI = new THREE.InstancedMesh(new THREE.CylinderGeometry(.0042, .0006, 1, 8, 1, true).rotateX(-Math.PI / 2).translate(0, 0, .5), new THREE.MeshBasicMaterial({ color: lin(0xffc46a), transparent: true, opacity: .75, blending: THREE.AdditiveBlending, depthWrite: false }), SHOTS), ray = new THREE.Raycaster();
   for (const o of [slugI, streakI]) { o.frustumCulled = false; for (let i = 0; i < SHOTS; i++) o.setMatrixAt(i, NIL); scene.add(o); }
-  function launch(p, d) { if (shots.length >= SHOTS) shots.shift(); shots.push({ p: p.clone(), d: d.clone(), v: SPEED, far: 0, hits: 0, gone: 0, skip: null }); }
+  function launch(p, d, dmg, v) { if (shots.length >= SHOTS) shots.shift(); shots.push({ p: p.clone(), d: d.clone(), v: v || SPEED, dmg: (dmg || 1) * POW.dmg, far: 0, hits: 0, gone: 0, skip: null }); }
   // the first thing along a stretch of the flight: the yard, a loose thing, or the dummy
   function first(s, L) {
     let best = null; const w = world.sphereCast(s.p, s.d.clone().multiplyScalar(L), .004); if (w) best = { t: Math.max(0, w.t) * L, pos: w.pos, n: w.n, mat: w.mat, what: 'world' }; ray.set(s.p, s.d); ray.near = 0; const near = (o, r) => { v0.copy(o.position).sub(s.p); const a = clamp(v0.dot(s.d), 0, L); return v0.addScaledVector(s.d, -a).length() < r; };
@@ -240,8 +260,8 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
     for (const s of shots) { if (s.gone) { s.gone += dt; continue; } let L = s.v * dt;
       for (let k = 0; k < 4 && L > 0 && !s.gone; k++) { const h = first(s, L); if (!h) { s.p.addScaledVector(s.d, L); s.far += L; break; }
         s.far += h.t; L -= h.t; s.p.copy(h.pos).addScaledVector(s.d, .004);
-        if (h.what === 'dummy') { const r = dummy.shoot(h.ref, h.pos, s.d); out({ kind: 'flesh', pos: h.pos, part: h.ref.name }); s.hits++; if (r && r.exit && s.hits < 3) { s.p.copy(r.exit).addScaledVector(s.d, .006); s.v *= .62; s.skip = h.ref; s.d.x += rnd(-.03, .03); s.d.y += rnd(-.03, .03); s.d.normalize(); } else s.gone = 1e-4; }
-        else if (h.what === 'prop') { const b = h.ref.body, J = s.d.clone().multiplyScalar(2.4 * s.v / SPEED); b.wakeUp(); b.applyImpulse(new C.Vec3(J.x, J.y, J.z), new C.Vec3(h.pos.x, h.pos.y, h.pos.z)); out({ kind: 'hit', pos: h.pos, n: h.n, mat: h.ref.mat, loose: true, dir: s.d.clone() }); s.gone = 1e-4; }
+        if (h.what === 'dummy') { const r = dummy.shoot(h.ref, h.pos, s.d, s.dmg); out({ kind: 'flesh', pos: h.pos, part: h.ref.name }); s.hits++; if (r && r.exit && s.hits < 3) { s.p.copy(r.exit).addScaledVector(s.d, .006); s.v *= .62; s.skip = h.ref; s.d.x += rnd(-.03, .03); s.d.y += rnd(-.03, .03); s.d.normalize(); } else s.gone = 1e-4; }
+        else if (h.what === 'prop') { const b = h.ref.body, J = s.d.clone().multiplyScalar(2.4 * s.v / SPEED * Math.min(4, Math.sqrt(s.dmg))); b.wakeUp(); b.applyImpulse(new C.Vec3(J.x, J.y, J.z), new C.Vec3(h.pos.x, h.pos.y, h.pos.z)); out({ kind: 'hit', pos: h.pos, n: h.n, mat: h.ref.mat, loose: true, dir: s.d.clone() }); s.gone = 1e-4; }
         else { out({ kind: 'hit', pos: h.pos, n: h.n, mat: h.mat, dir: s.d.clone() }); const c = s.d.dot(h.n); if ((h.mat === 'stone' || h.mat === 'concrete' || h.mat === 'metal') && c > -.34 && !s.bounced) { s.bounced = true; s.d.addScaledVector(h.n, -2 * c).normalize(); s.p.copy(h.pos).addScaledVector(h.n, .01); s.v *= .5; } else s.gone = 1e-4; }
       }
       if (s.far > 160) s.gone = 1e-4; }
@@ -265,6 +285,7 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
 
   /* where each hand is on the gun, or null: { pos (what the fist is closed on), quat (as if a controller were held there), at: role, grip, trig } */
   const OVER = [new Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new V3(0, 0, 1), new V3(0, 1, 0), new V3(-1, 0, 0))), new Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new V3(0, 0, -1), new V3(0, 1, 0), new V3(1, 0, 0)))];
+  const UNDER = [new Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new V3(0, 0, -1), new V3(0, -1, 0), new V3(-1, 0, 0))), new Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new V3(0, 0, 1), new V3(0, -1, 0), new V3(1, 0, 0)))];   // (palm up, under the barrel)
   // the holds, tuned by eye against the hand model: offset in the gun's frame, turn (in the grip's frame), how closed
   const HOLD = { main: { p: [.007, .004, .007], e: [0, 0, -.32], grip: .92, trig: .4, pull: .22, thumb: [-1.2, -.45, 0] }, steady: { p: [.016, -.006, -.012], e: [0, 0, -.5], grip: .72, trig: .72, thumb: [-.5, .1, 0] }, slide: { p: [-.004, -.008, .004], e: [0, 0, 0], grip: .66, trig: .6, thumb: [-1.05, .25, 0] }, mag: { p: [0, -.02, .002], e: [0, 0, -.25], grip: .86, trig: .8, thumb: [-.7, .3, 0] } };
   const turnBy = (h, sd) => new Q().setFromEuler(new THREE.Euler(h.e[0], h.e[1] * sd, h.e[2] * sd));
@@ -272,12 +293,13 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
     const r = [null, null]; if (S.where !== 'hand') return r; const i = S.main, sd = i ? 1 : -1, at = (h, base, s) => toWorld(base.clone().add(v0.set(h.p[0] * s, h.p[1], h.p[2])));
     { const h = HOLD.main; r[i] = { pos: at(h, new V3(), sd), quat: S.quat.clone().multiply(GRIP).multiply(turnBy(h, sd)), role: 'main', thumb: h.thumb && [h.thumb[0], h.thumb[1] * sd, h.thumb[2] * sd], grip: h.grip, trig: h.trig + h.pull * S.trig }; }
     if (S.role) { const o = S.other, h = HOLD[S.role];
-      if (S.role === 'steady') r[o] = { pos: at(h, new V3(), -sd), quat: S.quat.clone().multiply(GRIP).multiply(turnBy(h, -sd)), role: 'steady', thumb: h.thumb && [h.thumb[0], h.thumb[1] * -sd, h.thumb[2] * -sd], grip: h.grip, trig: h.trig };
+      if (long()) r[o] = { pos: toWorld(new V3(...kind.fore).add(new V3(0, -.004, 0))), hand: S.quat.clone().multiply(UNDER[o]), role: 'steady', thumb: [-.75, .35 * -sd, 0], grip: .62, trig: .6 };
+      else if (S.role === 'steady') r[o] = { pos: at(h, new V3(), -sd), quat: S.quat.clone().multiply(GRIP).multiply(turnBy(h, -sd)), role: 'steady', thumb: h.thumb && [h.thumb[0], h.thumb[1] * -sd, h.thumb[2] * -sd], grip: h.grip, trig: h.trig };
       else if (S.role === 'slide') r[o] = { pos: at(h, SLIDE_AT.clone().setZ(clamp(S.from.z - S.x0, -.1, .03) + S.x), -sd), hand: S.quat.clone().multiply(OVER[o]).multiply(turnBy(h, -sd)), role: 'slide', thumb: h.thumb && [h.thumb[0], h.thumb[1] * -sd, h.thumb[2] * -sd], grip: h.grip, trig: h.trig };
       else if (S.mag) { r[o] = { pos: at(h, MC.clone().addScaledVector(UP, -S.mag.t - MAGHOLD.length() - .024), -sd), quat: S.quat.clone().multiply(GRIP).multiply(turnBy(h, -sd)), role: 'mag', thumb: h.thumb && [h.thumb[0], h.thumb[1] * -sd, h.thumb[2] * -sd], grip: h.grip, trig: h.trig }; if (S.mag.offset) r[o].pos.add(S.mag.offset); } }
     return r;
   }
   function reset() { for (const m of mags) if (m !== S.mag && !props.held.some(h => h && h.item === m.item)) { m.where = 'spare'; m.obj.visible = false; park(m.item, -61 - mags.indexOf(m)); } loose.forEach((L, i) => { L.still = true; L.body.position.set(0, -70, 0); L.body.sleep(); for (const o of [caseI, ...liveI]) { o.setMatrixAt(i, NIL); o.instanceMatrix.needsUpdate = true; } }); if (S.where === 'loose') { S.where = 'holster'; park(item, -58); } }
   mags.slice(1).forEach(m => park(m.item, -61 - mags.indexOf(m)));
-  return { set worn(v) { worn = v; }, get worn() { return worn; }, S, HOLD, obj: gun, slide, mags, shots, loose, item, GRIP, UP, MC, BORE, HOLSTER, POUCH, TRAVEL, OUT, tryGrab, letGo, holds, dropMag, slideStop, freshMag, holdMag, seat, update, handPoses, reset, toWorld, toGun, hipPos, launch, show, CAP };
+  return { setKind, get kind() { return kind; }, get long() { return long(); }, set worn(v) { worn = v; }, get worn() { return worn; }, S, HOLD, obj: gun, slide, mags, shots, loose, item, GRIP, UP, MC, BORE, HOLSTER, POUCH, TRAVEL, OUT, tryGrab, letGo, holds, dropMag, slideStop, freshMag, holdMag, seat, update, handPoses, reset, toWorld, toGun, hipPos, launch, show, CAP };
 }

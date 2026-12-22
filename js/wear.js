@@ -53,9 +53,10 @@ const WEAR = (() => {
     function dress(on, preview) { for (const s of SLOTS) set(s, preview && s in preview ? preview[s] : on[s]); }
     const q = new THREE.Quaternion(), v = new V3(), e = new THREE.Euler();
     function update(dt) {
+      const K = POW.size; for (const s in worn) worn[s].g.scale.setScalar(K);
       for (const s in worn) { const w = worn[s], p = w.head ? P.head : null; if (p) { w.g.position.copy(p.position); w.g.quaternion.copy(p.quaternion); continue; }
         w.g.position.copy(avatar.torsoPos); w.g.quaternion.copy(avatar.torsoQuat);
-        if (w.d.sway) { const o = w.d.pivot; v.set(o[0], o[1], o[2]).applyQuaternion(avatar.torsoQuat); w.g.position.add(v); const sp = last && dt > 0 ? v.copy(avatar.torsoPos).sub(last).divideScalar(dt) : v.set(0, 0, 0); if (sp.length() > 12) sp.set(0, 0, 0); sp.applyQuaternion(q.copy(avatar.torsoQuat).invert()); const want = Math.max(-.05, Math.min(1.15, -sp.z * .22 + Math.abs(sp.y) * .08)); swing += ((want - tilt) * 60 - swing * 9) * Math.min(dt, .03); tilt += swing * Math.min(dt, .03); w.g.quaternion.multiply(q.setFromEuler(e.set(-tilt, 0, 0))); }
+        if (w.d.sway) { const o = w.d.pivot; v.set(o[0], o[1], o[2]).multiplyScalar(K).applyQuaternion(avatar.torsoQuat); w.g.position.add(v); const sp = last && dt > 0 ? v.copy(avatar.torsoPos).sub(last).divideScalar(dt) : v.set(0, 0, 0); if (sp.length() > 12) sp.set(0, 0, 0); sp.applyQuaternion(q.copy(avatar.torsoQuat).invert()); const want = Math.max(-.05, Math.min(1.15, -sp.z * .22 + Math.abs(sp.y) * .08)); swing += ((want - tilt) * 60 - swing * 9) * Math.min(dt, .03); tilt += swing * Math.min(dt, .03); w.g.quaternion.multiply(q.setFromEuler(e.set(-tilt, 0, 0))); }
       }
       last = (last || new V3()).copy(avatar.torsoPos);
     }

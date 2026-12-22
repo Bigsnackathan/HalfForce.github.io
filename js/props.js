@@ -53,7 +53,7 @@ function makeProps(scene, phys, dummy, mats) {
   }
   // hand: { pos, quat }. keep: hold it as it lies in the hand; otherwise it's centred on the hand (desktop)
   function grab(i, hand, reach, centre) {
-    if (held[i]) return null; const n = nearest(hand.pos, reach || .075); return n ? take(i, hand, n, centre) : null;
+    if (held[i]) return null; const n = nearest(hand.pos, (reach || .075) * Math.max(1, POW.size)); return n ? take(i, hand, n, centre) : null;
   }
   function take(i, hand, n, centre) {
     if (held[i]) release(i);

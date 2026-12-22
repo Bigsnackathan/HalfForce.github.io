@@ -24,6 +24,7 @@
   #menu { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(96vw, 121vh, 1024px); cursor: pointer; border-radius: 6px; box-shadow: 0 20px 80px rgba(0,0,0,.7); z-index: 5; }
   #purse { position: fixed; right: 14px; top: 12px; display: flex; align-items: center; gap: 8px; font: 700 26px Georgia, serif; pointer-events: none; text-shadow: 0 2px 4px #000; } #purse canvas { width: 38px; height: 38px; } #purse b { margin-right: 10px; }
   #burger { position: fixed; left: 12px; top: 12px; padding: 6px 13px; font-size: 22px; z-index: 6; }
+  #scope { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at center, transparent 0 41vmin, #000 41.6vmin); } #scope:before, #scope:after { content: ''; position: absolute; background: #1a0826; } #scope:before { left: calc(50% - 41vmin); width: 82vmin; top: calc(50% - .5px); height: 1px; } #scope:after { top: calc(50% - 41vmin); height: 82vmin; left: calc(50% - .5px); width: 1px; } #scope i { position: absolute; left: calc(50% - 4px); top: calc(50% - 4px); width: 6px; height: 6px; border: 1px solid #b06cff; border-radius: 50%; }
   #ver { position: fixed; right: 12px; bottom: 10px; font: 11px ui-monospace, monospace; opacity: .5; }
 </style>
 </head>
@@ -34,44 +35,47 @@
   <div class="btns"><button id="play" disabled>LOADING…</button><button id="vr" class="gone">ENTER VR</button></div>
   <div id="keys">WASD move · mouse look · shift run · space jump · V third person<br>F draw / sheathe the sword · click swing (empty hands: punch) · M menu · E shove, or use a gate or a counter · G pick up / throw · hold T to pull off what you look at (head, arm, chest: down the middle, belly: at the waist) · R reset the dummy (or ring the bell) · N anatomy view<br>Q draw / holster the pistol · click fire · right click aim · R reload · C rack the slide<br>VR: push off the ground and walls with your hands · right stick snap turn<br>squeeze grip on anything loose to pick it up, swing and let go to throw it · grab two parts of the dummy and pull: head, arms, its two sides, or top from bottom<br>reach over your right shoulder and squeeze grip to draw · second hand on the grip · let go at the shoulder to sheathe · pistol on your right hip, magazines on your left: trigger fires · A drops the magazine · push a new one up into the grip · grab the slide and rack it · B lets the slide go<br>menu button, or tap the watch on your left wrist: arms, clothes, colours, settings, the market · X resets the dummy · Y anatomy view<br>Phone: left thumb moves · right thumb looks · tap to jump</div>
 </div>
-<div id="purse" class="gone"></div><button id="burger" class="gone" aria-label="Menu">☰</button>
+<div id="scope" class="gone"><i></i></div><div id="purse" class="gone"></div><button id="burger" class="gone" aria-label="Menu">☰</button>
 <div id="hud" class="gone">THE YARD</div>
 <div id="ver"></div>
 <script src="vendor/three.min.js"></script>
 <script src="vendor/cannon.js"></script>
-<script src="js/world.js?v=0.17.0"></script>
-<script src="js/kit.js?v=0.17.0"></script>
-<script src="js/bank.js?v=0.17.0"></script>
-<script src="js/arena.js?v=0.17.0"></script>
-<script src="js/gorilla.js?v=0.17.0"></script>
+<script src="js/world.js?v=0.18.0"></script>
+<script src="js/kit.js?v=0.18.0"></script>
+<script src="js/bank.js?v=0.18.0"></script>
+<script src="js/owner.js?v=0.18.0"></script>
+<script src="js/arena.js?v=0.18.0"></script>
+<script src="js/gorilla.js?v=0.18.0"></script>
 <script src="vendor/earcut.min.js"></script>
-<script src="js/monkey.js?v=0.17.0"></script>
-<script src="js/arms.js?v=0.17.0"></script>
-<script src="js/slicer.js?v=0.17.0"></script>
-<script src="js/wear.js?v=0.17.0"></script>
-<script src="js/avatar.js?v=0.17.0"></script>
-<script src="js/phys.js?v=0.17.0"></script>
-<script src="js/sword.js?v=0.17.0"></script>
-<script src="js/dummy.js?v=0.17.0"></script>
-<script src="js/props.js?v=0.17.0"></script>
-<script src="js/gun.js?v=0.17.0"></script>
-<script src="js/rip.js?v=0.17.0"></script>
-<script src="js/market.js?v=0.17.0"></script>
-<script src="js/menu.js?v=0.17.0"></script>
-<script src="js/realm.js?v=0.17.0"></script>
-<script src="js/gait.js?v=0.17.0"></script>
-<script src="js/mirror.js?v=0.17.0"></script>
-<script src="js/fx/core.js?v=0.17.0"></script>
-<script src="js/fx/materials.js?v=0.17.0"></script>
-<script src="js/fx/particles.js?v=0.17.0"></script>
-<script src="js/fx/environment.js?v=0.17.0"></script>
-<script src="js/fx/character.js?v=0.17.0"></script>
-<script src="js/fx/fx.js?v=0.17.0"></script>
+<script src="js/monkey.js?v=0.18.0"></script>
+<script src="js/arms.js?v=0.18.0"></script>
+<script src="js/arsenal.js?v=0.18.0"></script>
+<script src="js/slicer.js?v=0.18.0"></script>
+<script src="js/wear.js?v=0.18.0"></script>
+<script src="js/avatar.js?v=0.18.0"></script>
+<script src="js/phys.js?v=0.18.0"></script>
+<script src="js/sword.js?v=0.18.0"></script>
+<script src="js/dummy.js?v=0.18.0"></script>
+<script src="js/props.js?v=0.18.0"></script>
+<script src="js/gun.js?v=0.18.0"></script>
+<script src="js/rip.js?v=0.18.0"></script>
+<script src="js/market.js?v=0.18.0"></script>
+<script src="js/menu.js?v=0.18.0"></script>
+<script src="js/court.js?v=0.18.0"></script>
+<script src="js/realm.js?v=0.18.0"></script>
+<script src="js/gait.js?v=0.18.0"></script>
+<script src="js/mirror.js?v=0.18.0"></script>
+<script src="js/fx/core.js?v=0.18.0"></script>
+<script src="js/fx/materials.js?v=0.18.0"></script>
+<script src="js/fx/particles.js?v=0.18.0"></script>
+<script src="js/fx/environment.js?v=0.18.0"></script>
+<script src="js/fx/character.js?v=0.18.0"></script>
+<script src="js/fx/fx.js?v=0.18.0"></script>
 <script>
 // the sculpted body first, then the game; if something stops it, say what
 const stuck = m => { const b = document.getElementById('play'); if (b.disabled) b.textContent = m; };
 addEventListener('error', e => stuck(/WebGL/i.test(e.message || '') ? 'THIS BROWSER HAS 3D TURNED OFF' : 'SOMETHING BROKE - REFRESH'));
-MONKEY.load('models/monkey.bin?v=0.17.0').then(() => { const s = document.createElement('script'); s.src = 'js/main.js?v=0.17.0'; document.body.appendChild(s); })
+MONKEY.load('models/monkey.bin?v=0.18.0').then(() => { const s = document.createElement('script'); s.src = 'js/main.js?v=0.18.0'; document.body.appendChild(s); })
   .catch(e => { stuck('COULD NOT LOAD - REFRESH'); console.error(e); });
 </script>
 </body>

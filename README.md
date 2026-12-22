@@ -41,6 +41,14 @@ pull the trigger, or poke it. It has your weapons and where you carry them, clot
 (sound, blood, slow motion, turning, buzz, shadows, name tag, new opponents, height) and travel. On desktop it's **M**.
 Everything is saved in the browser it was earned in.
 
+## Names and the owner
+Change your **display name** (the one over your head) in the menu, under Settings or You. One name is taken: *Ali*. Typing
+`/*Ali` asks for the owner's code; the code opens an encrypted signing key (`js/owner.js`). Neither is in this repository.
+The device then remembers him. The owner gets a gold name, a crown, an entrance, his own guns (`js/arsenal.js`) and blades,
+and a menu of powers: size, damage, speed, jump, flight, ammo, riches, and things to do to the opponent (`js/court.js`).
+He can also make **gift links**: signed, so nobody else can make one, and each opens once on a device.
+Coins and powers live in the browser, so this guards the name and the gifts, not somebody editing their own copy of the game.
+
 ## Movement (VR)
 Gorilla Tag style, after Another Axiom's open-source GorillaLocomotion (MIT): no sticks. Your hands collide with
 everything; a hand that touches stays put, and pushing or pulling on it moves your body. Let go while moving and you

@@ -25,7 +25,7 @@ function makeRealm(o) {   // o: { scene, camera, rig, renderer, market, bank, du
   const line = (g, s, x, y, px, c, al, w) => { g.font = `${w || 700} ${px}px ${SERIF}`; g.textAlign = al || 'center'; g.textBaseline = 'middle'; g.fillStyle = c; g.fillText(s, x, y); };
   function plaque(key, draw) { if (key === plKey) return; plKey = key; const g = plq.g; g.clearRect(0, 0, plq.W, plq.H); g.fillStyle = 'rgba(38,22,11,.94)'; g.strokeStyle = '#d9a83c'; g.lineWidth = 6; g.beginPath(); g.rect(6, 6, plq.W - 12, plq.H - 12); g.fill(); g.stroke(); draw(g); plq.t.needsUpdate = true; }
   // your name over your head, for the third-person view
-  const tag = card(.5, .1, 512, 102); tag.m.layers.set(4); let tagName = null;
+  const tag = card(.5, .16, 512, 164); tag.m.layers.set(4); let tagName = null;
 
   /* ---------- the counters ---------- */
   const gate = { kind: 'gate', to: 'market', pos: o.gate.clone(), r: .7, top: o.gate.clone().setY(1.55) }; let hot = null, prize = null, tried = null, deny = 0;
@@ -71,18 +71,18 @@ function makeRealm(o) {   // o: { scene, camera, rig, renderer, market, bank, du
   /* each frame. hands (VR): [{ pos, press }] or null for the screen's own way of looking */
   const v = new V3(), q = new THREE.Quaternion(), e = new V3();
   function update(dt, eye, hands, blocked) {
-    judge(dt); e.copy(eye); deny = Math.max(0, deny - dt);
+    const big = Math.max(1, POW.size); judge(dt); e.copy(eye); deny = Math.max(0, deny - dt);
     if (trip) { trip.t += dt; const k = trip.t; fade.visible = true; fade.material.opacity = Math.min(1, k < .45 ? k / .4 : 1 - (k - .6) / .45); if (k > .42 && !trip.there) { trip.there = true; arrive(trip.to); } if (k > 1.05) { trip = null; fade.visible = false; } }
     if (level === 'market') M.update(dt, eye); if (prize && (prize.t += dt) > 12) endPrize();
     let best = null, bd = 1e9; if (!trip && !blocked && o.started()) for (const s of spots()) {
-      if (hands) { for (const h of hands) if (h) { const d = h.pos.distanceTo(s.pos) / s.r; if (d < 1 && d < bd) { bd = d; best = s; best.by = h; } } }
-      else { v.copy(s.pos).sub(eye); const l = v.length(); if (l > (s.kind === 'gate' ? 2.4 : 2.1)) continue; const a = v.divideScalar(l).angleTo(q3(o.camera)); if (a < Math.atan(s.r * .85 / l) + .03 && a < bd) { bd = a; best = s; } } }
+      if (hands) { for (const h of hands) if (h) { const d = h.pos.distanceTo(s.pos) / s.r / big; if (d < 1 && d < bd) { bd = d; best = s; best.by = h; } } }
+      else { v.copy(s.pos).sub(eye); const l = v.length(); if (l > (s.kind === 'gate' ? 2.4 : 2.1) * big) continue; const a = v.divideScalar(l).angleTo(q3(o.camera)); if (a < Math.atan(s.r * .85 / l) + .03 && a < bd) { bd = a; best = s; } } }
     if (best !== hot) { hot = best; const w = hot && hot.kind === 'wear' && !S().wear[hot.id] ? { [WEAR.by[hot.id].slot]: hot.id } : null; if (JSON.stringify(w) !== JSON.stringify(tried)) { tried = w; dress(); } if (hot && hands) o.buzz(.15, 12); }
     if (hot && hands && hot.by && hot.by.press) use(hot);
     const face = (c, p, k) => { c.m.position.copy(p); v.copy(e).sub(p); c.m.quaternion.setFromEuler(new THREE.Euler(Math.max(-.6, Math.min(.6, -Math.atan2(v.y, Math.hypot(v.x, v.z)))), Math.atan2(v.x, v.z), 0, 'YXZ')); c.m.scale.setScalar(k); };
     const lab = hot || prize; plq.m.visible = !!lab && !trip; if (plq.m.visible) { label(lab); const d = e.distanceTo(lab.top); face(plq, lab.top, Math.max(.7, Math.min(1.7, d * .95))); }
     for (const c of pops) if (c.life < 1.9) { c.life += dt; c.m.visible = c.life < 1.9; v.copy(c.p); v.y += .42 * (1 - Math.pow(1 - Math.min(1, c.life / 1.1), 3)); const p = v.clone(), d = e.distanceTo(p); face(c, p, Math.min(1, c.life * 7) * Math.max(.9, d * .75)); c.m.material.opacity = Math.min(1, (1.9 - c.life) * 2.2); }
-    { const s = S(), on = s.set.tag; tag.m.visible = on; if (on) { if (tagName !== s.name) { tagName = s.name; const g = tag.g; g.clearRect(0, 0, 512, 102); g.font = `700 62px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 12; g.lineJoin = 'round'; g.strokeStyle = '#1a0d06'; g.strokeText(s.name, 256, 52); g.fillStyle = '#f7e9c6'; g.fillText(s.name, 256, 52); tag.t.needsUpdate = true; } const H = o.avatar.P.head.position; e.copy(o.camera.getWorldPosition(v)); face(tag, v.copy(H).setY(H.y + (s.on.hat ? .52 : .32)).clone(), 1); } }
+    { const s = S(), on = s.set.tag; tag.m.visible = on && !o.court().arriving; if (on) { const king = OWNER.on; if (tagName !== s.name + king) { tagName = s.name + king; const g = tag.g; g.clearRect(0, 0, 512, 164); g.font = `700 ${king ? 78 : 62}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = king ? 15 : 12; g.lineJoin = 'round'; g.strokeStyle = king ? '#2b1503' : '#1a0d06'; if (king) o.court().sign(g, 211, 4, 90); const y = king ? 120 : 112; g.strokeText(s.name, 256, y); g.fillStyle = king ? o.court().gold(g, 84, 156) : '#f7e9c6'; g.fillText(s.name, 256, y); tag.t.needsUpdate = true; } const H = o.avatar.P.head.position; e.copy(o.camera.getWorldPosition(v)); const K = POW.size; face(tag, v.copy(H).setY(H.y + ((s.on.hat ? (OWNER.on ? .59 : .52) : .32) + (OWNER.on ? .13 : .02)) * K).clone(), (OWNER.on ? 1.15 : 1) * K); } }
   }
   const q3 = c => { c.getWorldQuaternion(q); return new V3(0, 0, -1).applyQuaternion(q); };
   dress(); arm();
