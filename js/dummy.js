@@ -418,6 +418,18 @@ function makeDummy(scene, renderer, phys, opts) {
     events.push({ stab: p.name, obj: part, at: at.clone(), axis: axis.clone(), speed });
     return p;
   }
+  /* A bullet: in at `at`, along dir, and out the other side if it goes through. The standing dummy rocks; the head drops it
+     at once, the body after a few; a limb hit three times in much the same place comes off. */
+  function shoot(p, at, dir) {
+    if (!p || !pieces.includes(p)) return null; const part = p.obj, meshes = []; part.updateMatrixWorld(true); part.traverse(o => { if (o.isMesh && o.visible) meshes.push(o); });
+    woundRay.set(at.clone().addScaledVector(dir, .6), dir.clone().negate()); woundRay.far = .597; const back = woundRay.intersectObjects(meshes, false).sort((a, b) => a.distance - b.distance)[0], exit = back && back.point.distanceTo(at) > .012 ? back.point.clone() : null;
+    const head = p.name === 'head', limb = /^(upper|fore|hand)/.test(p.name); blood += head ? .5 : limb ? .09 : .2;
+    events.push({ shot: p.name, obj: part, at: at.clone(), dir: dir.clone(), exit, head });
+    if (mode === 'stand') { if (head || blood >= .75) toRagdoll(dir); else { const l = dir.clone().multiplyScalar(limb ? .28 : .5).applyQuaternion(yawQ.clone().invert()); bal.v.x += l.x; bal.v.z += l.z; bal.tv.x += l.z * 2.5; bal.tv.z -= l.x * 2.5; } }
+    const q = pieces.find(k => k.obj === part) || pieces.find(k => k.name === p.name); if (mode !== 'stand' && q) { const J = dir.clone().multiplyScalar(head ? 5 : 4.2); q.body.wakeUp(); q.body.applyImpulse(new C.Vec3(J.x, J.y + .4, J.z), new C.Vec3(at.x, at.y, at.z)); }
+    if (limb && !/^hand/.test(p.name) && part.userData.src) { const inv = new THREE.Matrix4().copy(part.matrixWorld).invert(), y = at.clone().applyMatrix4(inv).y; p.shotAt = (p.shotAt || []).filter(v => Math.abs(v - y) < .07).concat(y); if (p.shotAt.length >= 3) { const m = p.shotAt.reduce((a, b) => a + b, 0) / p.shotAt.length, n = new V3(0, 1, 0).transformDirection(part.matrixWorld), pl = new THREE.Plane().setFromNormalAndCoplanarPoint(n, new V3(0, m, 0).applyMatrix4(part.matrixWorld)); p.shotAt = []; cut(q ? q.obj : part, pl, dir, 3); } }
+    return { exit };
+  }
   function pieceOf(obj) { const p = obj && obj.userData.piece; return p && pieces.includes(p) ? p : null; }
   // the sword passes through a piece it's lodged in (and doesn't collide with it) while `on`
   function ghostSword(p, on) {
@@ -490,5 +502,5 @@ function makeDummy(scene, renderer, phys, opts) {
     if (best) best.body.applyImpulse(new C.Vec3(impulse.x, impulse.y, impulse.z), new C.Vec3(point.x, point.y, point.z));
   }
   build();
-  return { preStep, postStep, cut, wound, stab, pieceOf, ghostSword, setView, get view() { return view; }, get blood() { return blood; }, cutTargets, partOfBody, reset, shove, press, tug, tear, joinBetween, spillHalves, topple, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
+  return { preStep, postStep, cut, wound, stab, shoot, pieceOf, ghostSword, setView, get view() { return view; }, get blood() { return blood; }, cutTargets, partOfBody, reset, shove, press, tug, tear, joinBetween, spillHalves, topple, toRagdoll, events, get mode() { return mode; }, get pieces() { return pieces; }, get joints() { return joints; }, get mk() { return mk; }, HOME };
 }

@@ -283,7 +283,7 @@ const MONKEY = (() => {
           const k = Math.min(1, (dt || .016) * 18);
           grip[i] += ((H.grip || 0) - grip[i]) * k; trig[i] += ((H.trig || 0) - trig[i]) * k;
           HD.userData.fingers.forEach(([f, j], n) => { const c = n === 0 ? trig[i] : grip[i]; f.rotation.x = -.15 - c * 1.25; j.rotation.x = -.2 - c * 1.3; });
-          HD.userData.thumb.rotation.x = -grip[i] * .5;
+          { const r = HD.userData.thumb.rotation, t = H.thumb || [-grip[i] * .5, side * .7, 0]; r.set(t[0], t[1], t[2]); }
         }
       });
     }

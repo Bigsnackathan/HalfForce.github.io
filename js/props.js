@@ -47,7 +47,7 @@ function makeProps(scene, phys, dummy, mats) {
   }
   function nearest(p, reach) {
     let best = null, bd = reach;
-    const look = (it, prop) => { const b = it.body; if (it.lodged || held.some(h => h && h.item === it)) return; const d = away(b, p) - (prop ? 0 : .06); if (d < bd) { bd = d; best = { item: it, prop }; } };
+    const look = (it, prop) => { const b = it.body; if (it.parked || it.noGrab || it.lodged || held.some(h => h && h.item === it)) return; const d = away(b, p) - (prop ? 0 : .06); if (d < bd) { bd = d; best = { item: it, prop }; } };
     for (const p of list) look(p, true); for (const p of dummy.pieces) look(p, false);   // (standing or fallen)
     return best;
   }
@@ -88,9 +88,13 @@ function makeProps(scene, phys, dummy, mats) {
       w.x += (e.x * r - w.x) * g; w.y += (e.y * r - w.y) * g; w.z += (e.z * r - w.z) * g; }
   });
   function post() {
-    for (const p of list) { const b = p.body; if (b.position.y < -10) home(p); p.obj.position.set(b.position.x, b.position.y, b.position.z); p.obj.quaternion.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w); }
+    for (const p of list) { if (p.parked) continue; const b = p.body; if (b.position.y < -10) home(p); p.obj.position.set(b.position.x, b.position.y, b.position.z); p.obj.quaternion.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w); }
   }
   function home(p) { const b = p.body; b.position.set(p.home.p.x, p.home.p.y, p.home.p.z); b.quaternion.set(p.home.q.x, p.home.q.y, p.home.q.z, p.home.q.w); b.velocity.set(0, 0, 0); b.angularVelocity.set(0, 0, 0); b.wakeUp(); }
-  const reset = () => { for (const i of [0, 1]) release(i); list.forEach(home); };
-  return { list, held, grab, take, release, drive, post, reset, nearest };
+  // a thing made elsewhere (the pistol, its magazines) that can be held and thrown like the rest. parked: not in play
+  function adopt(p) { p.home = { p: new V3(p.body.position.x, p.body.position.y, p.body.position.z), q: new Q() }; p.adopted = true; p.reach = .1; list.push(p); return p; }
+  // open the hand without throwing (something else takes it over)
+  function drop(i) { const h = held[i]; if (!h) return; held[i] = null; h.body.allowSleep = true; h.body.collisionFilterMask |= phys.G.HAND; }
+  const reset = () => { for (const i of [0, 1]) release(i); for (const p of list) if (!p.adopted) home(p); };
+  return { list, held, grab, take, adopt, drop, release, drive, post, reset, nearest };
 }

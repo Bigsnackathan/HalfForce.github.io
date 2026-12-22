@@ -236,6 +236,19 @@ function makeFX(o) {
       }
       return;
     }
+    if (ev.type === 'shot') {         // a bullet through the dummy: a small hole going in, a big wet one coming out
+      const obj = ev.obj, body = pieceBody(obj), inherit = body ? bodyVel(body) : null, back = ev.dir.clone().negate(), k = ev.head ? 1.7 : 1;
+      ch.mark(obj, ev.at.clone().addScaledVector(ev.dir, .003), null, .0095, 4, 1, 0); ps.spawn('blood', ev.at, { count: 10, dir: back, spread: .8, speed: [.5, 2], size: [.0006, .0024], inherit, colors: pal.blood, min: 4 }); ps.spawn('fluff', ev.at, { count: 4, dir: back, spread: 1, speed: [.3, 1.2], size: [.0015, .004], colors: pal.fluff }); ragdoll.bleed(obj, ev.at, back, .02, 90, FX.rand(6, 10), body);
+      if (ev.exit) { ch.mark(obj, ev.exit.clone().addScaledVector(ev.dir, -.003), null, .02 * k, 4, 1, 0); ps.spawn('blood', ev.exit, { count: Math.round(80 * k), noLod: true, dir: ev.dir, spread: .42, speed: [.6, 5.5], size: [.0012, .0052], inherit, colors: pal.blood, min: 40 }); ps.spawn('blood', ev.exit, { count: Math.round(26 * k), noLod: true, dir: ev.dir, spread: .7, speed: [.3, 2.4], size: [.003, .0078], inherit, colors: pal.blood, min: 14 }); ps.spawn('gib', ev.exit, { count: Math.round(6 * k), dir: ev.dir, spread: .7, speed: [1, 4.5], size: [.002, .006], colors: pal.gib, min: 2 }); ragdoll.bleed(obj, ev.exit, ev.dir, .035, 180 * k, FX.rand(8, 13), body); }
+      return;
+    }
+    if (ev.type === 'bullet') {       // a bullet into the yard
+      const n = ev.n, m = ev.mat, dir = n.clone().add(ev.dir.clone().addScaledVector(n, -2 * ev.dir.dot(n)).multiplyScalar(.5)).normalize();
+      if (isHard(m) || m === 'metal') { ps.spawn('spark', ev.pos, { count: 18, dir, spread: .8, speed: [1.5, 6], size: [.0004, .001], colors: pal.spark, min: 4 }); ps.spawn('grit', ev.pos, { count: 14, dir: n, spread: .9, speed: [.6, 2.8], size: [.0008, .003], colors: pal.grit, min: 4 }); }
+      else if (m === 'wood') ps.spawn('splinter', ev.pos, { count: 18, dir: n, spread: .9, speed: [.6, 3.2], size: [.0008, .0026], colors: pal.splinter, min: 5 });
+      if (m !== 'wood') ps.spawn('dust', ev.pos, { count: 26, dir: n, spread: .7, speed: [.4, 2.6], size: [.0015, .005], colors: pal.dust[m] || pal.dust.dirt, min: 6 });
+      if (!ev.loose) env.add(m === 'wood' ? 4 : 3, ev.pos, n, null, .017, .017, m, 1, ps.camPos); return;
+    }
     if (ev.type === 'cut') return cut(ev);
     if (ev.type === 'wound') return wound(ev);
     if (ev.type === 'stab') return stab(ev);

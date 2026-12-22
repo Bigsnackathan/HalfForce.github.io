@@ -92,3 +92,10 @@ sword, scabbard, bell post, barrels, stones and props.
 at): the head comes off with its spine, an arm pops out of its shoulder, a forearm off at the elbow, a hand at the wrist,
 and the body splits down the middle, ribs first, or in two at the waist if you pull lengthwise, guts strung between. Muscle, tendon, vessels, nerves, fat and
 cloth each stretch and break in their own way. Every part that comes off can still be cut, held and thrown.
+
+**The pistol** (`js/gun.js`). The HF-9, a made-up 9 mm service pistol that works mechanically: 15 rounds you can see in the
+magazine, one in the chamber, a slide that strips, ejects and locks open, a hammer that must be cocked. In VR, draw it from
+your right hip, take magazines from your left; the trigger fires, A drops the magazine (or pull it out by hand), a new one
+rides up the inside of the grip until it clicks, the slide is racked by hand and B lets it go. On desktop: Q, click, right
+click, R, C. Bullets are real objects in flight: they go through soft things, ricochet off stone at a shallow angle, and
+leave a small hole going in and a big one coming out.
