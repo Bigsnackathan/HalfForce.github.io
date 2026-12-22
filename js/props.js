@@ -34,7 +34,8 @@ function makeProps(scene, phys, dummy, mats) {
   }, 4.5, 'wood', 2.7, .2, -.6, .3, b => box(b, .36, .396, .388));
 
   /* ---------- holding ---------- */
-  const held = [null, null], tq = new Q(), tp = new V3(), t1 = new V3();
+  // (slip: how far a held thing lags behind the hand because something is holding it back; rip.js sets it)
+  const ZERO = new V3(), held = [null, null], tq = new Q(), tp = new V3(), t1 = new V3();
   const bq = b => tq.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
   // a held part that has just been cut is a new body: keep hold of the piece that has its name
   const alive = h => { if (h.prop || dummy.pieces.includes(h.item)) return true; const n = dummy.pieces.find(p => p.name === h.item.name); if (!n || n.obj.position.distanceTo(h.hand.pos) > 1) return false; h.item = n; h.body = n.body; h.body.collisionFilterMask &= ~phys.G.HAND; h.body.allowSleep = false; h.body.wakeUp(); return true; };
@@ -74,11 +75,11 @@ function makeProps(scene, phys, dummy, mats) {
       if (dt > 0) { h.hist.push(hands[i].pos.clone().sub(h.hand.pos).divideScalar(dt)); if (h.hist.length > 6) h.hist.shift(); }
       h.hand.pos.copy(hands[i].pos); h.hand.quat.copy(hands[i].quat);
       const b = h.body; if (b.type !== C.Body.DYNAMIC) { dummy.tug(tp.copy(h.p).applyQuaternion(h.hand.quat).add(h.hand.pos).sub(t1.set(b.position.x, b.position.y, b.position.z)), dt); continue; }
-      if (Math.hypot(b.position.x - tp.copy(h.p).applyQuaternion(h.hand.quat).add(h.hand.pos).x, b.position.y - tp.y, b.position.z - tp.z) > .7) { h.hist.length = 0; release(i); } }   // caught on something: it slips out of your hand
+      if (Math.hypot(b.position.x - tp.copy(h.p).applyQuaternion(h.hand.quat).add(h.hand.pos).sub(h.slip || ZERO).x, b.position.y - tp.y, b.position.z - tp.z) > .7) { h.hist.length = 0; release(i); } }   // caught on something: it slips out of your hand
   }
   phys.before.push(dt => {
     for (const h of held) { if (!h || !alive(h) || h.body.type !== C.Body.DYNAMIC) continue; const b = h.body;
-      tp.copy(h.p).applyQuaternion(h.hand.quat).add(h.hand.pos); const want = h.hand.quat.clone().multiply(h.q), k = .5 / dt;
+      tp.copy(h.p).applyQuaternion(h.hand.quat).add(h.hand.pos); if (h.slip) tp.sub(h.slip); const want = h.hand.quat.clone().multiply(h.q), k = .5 / dt;
       t1.set((tp.x - b.position.x) * k, (tp.y - b.position.y) * k, (tp.z - b.position.z) * k); if (t1.length() > 14) t1.setLength(14);
       t1.x -= b.velocity.x; t1.y -= b.velocity.y; t1.z -= b.velocity.z; const lim = 420 / b.mass * dt; if (t1.length() > lim) t1.setLength(lim);
       b.velocity.x += t1.x; b.velocity.y += t1.y + 9.81 * dt; b.velocity.z += t1.z;

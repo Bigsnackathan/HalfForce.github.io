@@ -197,22 +197,25 @@ function makeDummy(scene, renderer, phys, opts) {
   function tearHead() {
     const head = pieces.find(p => p.name === 'head'); if (!head) return null; if (mode === 'stand') toRagdoll(new V3(0, 0, 0)); limp = null;
     const j = joints.find(j => /^neck/.test(j.key || '') && (j.a === head || j.b === head)); if (!j) return null;
-    const T0 = j.a === head ? j.b : j.a, Y = .222; if (!/^torso/.test(T0.name) || !T0.obj.userData.src) return null;
-    T0.obj.updateMatrixWorld(true); const pl = new THREE.Plane(new V3(0, 1, 0), -Y).applyMatrix4(T0.obj.matrixWorld), from = events.length;
+    const T0 = j.a === head ? j.b : j.a, Y = .247; if (!/^torso/.test(T0.name) || !T0.obj.userData.src) return null;
+    T0.obj.updateMatrixWorld(true); const pl = new THREE.Plane(new V3(0, 1, 0), -Y).applyMatrix4(T0.obj.matrixWorld), from = events.length, was = new Set(pieces);
     if (!cut(T0.obj, pl, pl.normal.clone(), 1, true)) return null;
-    const necks = joints.filter(j => /^neck/.test(j.key || '') && (j.a === head || j.b === head)).map(j => j.a === head ? j.b : j.a), gone = new Set(necks.map(p => p.obj));
+    for (const k of joints.filter(j => /^neck/.test(j.key || '') && (j.a === head || j.b === head))) unjoint(k);
+    const necks = pieces.filter(p => !was.has(p) && /~$/.test(p.name)), gone = new Set(necks.map(p => p.obj)), tint = [0, 0, 0, 0];
     head.obj.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(head.obj.matrixWorld).invert(), U = head.obj.userData, v = new V3(), box = new THREE.Box3(), add = [];
     for (const n of necks) {
       n.obj.updateMatrixWorld(true); const m = inv.clone().multiply(n.obj.matrixWorld);
       for (const o of n.obj.userData.src) {
         const pos = o.g.pos.slice(), nrm = o.g.nrm.slice(); if (o.name === 'muscle' && !o.isCap) for (let i = 0; i < pos.length; i += 3) if (pos[i + 1] < Y + .02) box.expandByPoint(v.set(pos[i], pos[i + 1], pos[i + 2]));
+        if (o.name === 'skin' && !o.isCap) for (let i = 0; i < pos.length; i += 3) { tint[0] += o.g.col[i]; tint[1] += o.g.col[i + 1]; tint[2] += o.g.col[i + 2]; tint[3]++; }
         for (let i = 0; i < pos.length; i += 3) { v.set(pos[i], pos[i + 1], pos[i + 2]).applyMatrix4(m); pos[i] = v.x; pos[i + 1] = v.y; pos[i + 2] = v.z; v.set(nrm[i], nrm[i + 1], nrm[i + 2]).transformDirection(m); nrm[i] = v.x; nrm[i + 1] = v.y; nrm[i + 2] = v.z; }
         add.push(Object.assign({}, o, { name: 'neck-' + o.name + (n === necks[0] ? '' : '2'), g: Object.assign({}, o.g, { pos, nrm }) }));
       }
       for (const k of joints.filter(k => k.a === n || k.b === n)) unjoint(k); removePiece(n);
     }
     U.src = U.src.concat(add); if (U.whole) U.whole = U.whole.concat(add); U.key = null; U.open = true; MONKEY.dress(head.obj); U.box = SLICER.localBox(head.obj); events.push({ redress: 'head', obj: head.obj });
-    for (const e of events.slice(from)) if (e.cut && e.objs) e.objs = e.objs.map(o => gone.has(o) ? null : o);
+    // (no blood yet: the skin is still whole over it. Only the stains move over to the new pieces)
+    const fork = events.splice(from).filter(e => e.cut).map(e => ({ from: e.from, objs: e.objs.filter(o => !gone.has(o)) })); events.push({ fork }, { redress: 'head', obj: head.obj });
     // the body no longer has a spine: the strip of bone down the middle comes out of each half
     for (const p of pieces.filter(p => /^torso[LR]$/.test(p.name))) {
       const W = p.obj.userData, sd = p.name === 'torsoL' ? -1 : 1; if (!W.src) continue;
@@ -220,7 +223,7 @@ function makeDummy(scene, renderer, phys, opts) {
       W.src = strip(W.src); if (W.whole) W.whole = strip(W.whole); W.key = null; W.open = true; MONKEY.dress(p.obj); events.push({ redress: p.name, obj: p.obj });
     }
     const torso = pieces.find(p => p.name === T0.name), s = box.getSize(new V3()), full = necks.length > 1; if (!torso) return null;
-    return { head, torso, torsoName: T0.name, centre: new V3(full ? 0 : (box.min.x + box.max.x) / 2, Y, (box.min.z + box.max.z) / 2), rx: full ? s.x / 2 : s.x / 2, rz: s.z / 2, spineZ: .04 };
+    return { head, torso, torsoName: T0.name, centre: new V3(full ? 0 : (box.min.x + box.max.x) / 2, Y, (box.min.z + box.max.z) / 2), rx: full ? s.x / 2 : s.x / 2, rz: s.z / 2, spineZ: .037, tint: tint.slice(0, 3).map(c => c / Math.max(1, tint[3])) };
   }
   function topple() { const a = Math.random() * 6.283; limp = { dir: new V3(Math.cos(a), 0, Math.sin(a)), t: 5, hard: 2 };
     for (const p of pieces) if (/^torso/.test(p.name)) { const b = p.body; b.wakeUp(); b.applyImpulse(new C.Vec3(limp.dir.x * p.mass * 1.5, 0, limp.dir.z * p.mass * 1.5), new C.Vec3(b.position.x, b.position.y + .28, b.position.z)); } }
