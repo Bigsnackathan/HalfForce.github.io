@@ -87,6 +87,7 @@ FX.RagdollEffectIntegration = class {
       // the fresh face is wet with blood, pooling unevenly over it
       const cc = this.ch.get(obj);
       if (cc) for (let k = 0; k < 2; k++) cc.add(c.clone().addScaledVector(new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5), size * .5), null, size * FX.rand(.3, .5), 0, FX.rand(.35, .55), .8, 7);
+      if (cc && size > .03) cc.add(c.clone().addScaledVector(nrm, -size * .1), null, size * FX.rand(.68, .8), 0, 1, .8, 0);   // and it soaks back into the cloth round the edge
       const E = this.pool.acquire(true); if (!E) return;
       E.jet = 0; E.obj = obj; E.body = ev.bodies ? ev.bodies[k] : null; E.lp.copy(c); E.ln.copy(nrm); E.size = size;
       E.age = 0; E.life = FX.rand(3, 6) * Math.min(1.4, .6 + size * 6); E.tau = FX.rand(.6, 1.4); E.rate0 = FX.rand(90, 170) * Math.min(1.5, .5 + size * 8); E.acc = 0; E.phase = Math.random() * 6; E.run = FX.rand(.05, .25);
@@ -96,7 +97,7 @@ FX.RagdollEffectIntegration = class {
      p, n: where and which way, in the part's frame. */
   spurt(obj, p, n, r, body) {
     const E = this.pool.acquire(true); if (!E) return null;
-    E.obj = obj; E.body = body || null; E.lp.copy(p); E.ln.copy(n); E.size = .006; E.jet = Math.min(1.35, .7 + r * 60);
+    E.chain = {}; E.obj = obj; E.body = body || null; E.lp.copy(p); E.ln.copy(n); E.size = .006; E.jet = Math.min(1.35, .7 + r * 60);
     E.age = 0; E.life = FX.rand(6, 9); E.tau = FX.rand(2.2, 3.4); E.rate0 = 190; E.acc = 0; E.phase = Math.random() * 6; E.run = FX.rand(.1, .3); E.drip = 0; return E;
   }
   /* A bleeding point on a part (a gash, a stab wound): world point and outward direction now, kept in the part's frame
@@ -127,7 +128,8 @@ FX.RagdollEffectIntegration = class {
       if (E.body) { const b = E.body; t.r.set(t.p.x - b.position.x, t.p.y - b.position.y, t.p.z - b.position.z); t.w.set(b.angularVelocity.x, b.angularVelocity.y, b.angularVelocity.z); t.v.set(b.velocity.x, b.velocity.y, b.velocity.z).add(t.w.cross(t.r)); }
       if (E.jet) {
         const beat = Math.pow(Math.max(0, Math.sin(E.age * (9.5 - 2.5 * Math.min(1, E.age / 5)) + E.phase)), 2.2), press = Math.exp(-E.age / E.tau) * E.jet;
-        E.acc += E.rate0 * (.12 + beat) * Math.min(1, press + .15) * dt * this.Q.spawn; const n = Math.floor(E.acc); E.acc -= n;
+        this.ps.spawn('blood', t.p, { count: 1, min: 1, noLod: true, dir: t.n, spread: .035, speed: [press * (.75 + 2.5 * beat) + .1, press * (.8 + 2.6 * beat) + .12], size: [.0026, .0044], sizeK: 1, inherit: t.v, colors: this.pal.artery || this.pal.blood, chain: E.chain });   // the stream itself, unbroken
+        E.acc += .55 * E.rate0 * (.12 + beat) * Math.min(1, press + .15) * dt * this.Q.spawn; const n = Math.floor(E.acc); E.acc -= n;
         if (n > 0) this.ps.spawn('blood', t.p, { count: n, noLod: true, dir: t.n, spread: .1 + .25 * (1 - Math.min(1, press)), speed: [press * (.6 + 2.2 * beat), press * (.9 + 2.9 * beat) + .15], size: [.0014, .0046], sizeK: 1.2, inherit: t.v, colors: this.pal.artery, jitter: .0015 });
         continue;
       }

@@ -48,6 +48,13 @@ relative velocity, the two bodies, their materials and the impact energy) and wh
 - **Cut faces** are real sections: every tissue is its own solid, cut and capped on its own. They bleed for a few seconds from emitters that ride on the tumbling pieces; blood runs down whichever way is
   down; stuffing fibres drift and settle.
 - Ringing the bell (or R / X) rebuilds the dummy and cleans your body and the sword; marks on the yard fade on their own.
+- **Slices peel** (rip.js, `sliced`): a blade's cut leaves muscle, fat, tendon, vessels, threads and (in the body) gut strung
+  across it, starting on the section's own tissues and snapping one by one as it opens. They settle and cost nothing once
+  the pieces lie still.
+- **Guts by hand:** reach into a cut-open body, close your hand and pull (desktop: G while looking at the opening, then walk
+  back). About a metre comes out, then the end tears free. Pick it up anywhere along it. Two to a piece.
+- **Organs wobble** when knocked and flatten when squeezed. Blood flies in joined ropes that thin out and bead.
+- **No hitch:** a few cuts are made behind the loading screen (`warmUp`), and what spills follows over the next frames.
 - **Quest 3S:** three instanced draw calls for all particles, one for all yard marks, fixed pools (no allocation while
   playing), separate VR and desktop budgets (`FX.QUALITY` in `js/fx/core.js`), fewer particles far from you.
 

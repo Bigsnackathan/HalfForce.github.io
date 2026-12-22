@@ -22,8 +22,9 @@ FX.ProceduralParticleSystem = class {
   constructor(scene, world, pools, Q) {
     this.world = world; this.Q = Q; this.movers = []; this.onLand = null; this.onMover = null; this.camPos = new THREE.Vector3();
     const cap = FX.QUALITY.desktop.particles;
-    const geo = new THREE.IcosahedronGeometry(1, 0);
-    const lit = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: .18, metalness: 0, envMapIntensity: 1 }), cap);
+    const geo = new THREE.IcosahedronGeometry(1, 1);
+    { const a = geo.attributes.position, n = geo.attributes.normal, v = new THREE.Vector3(); for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i).normalize(); const k = v.y < 0 ? 1 - .45 * v.y * v.y : 1; a.setXYZ(i, v.x * k, v.y, v.z * k); n.setXYZ(i, v.x, v.y, v.z); } }   // a drop: round, a little drawn out behind
+    const lit = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: .12, metalness: 0, envMapIntensity: 1.25 }), cap * 2);   // (drops, and the threads of blood between them)
     const glow = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ toneMapped: false }), 160);
     this.meshes = [lit, glow];
     for (const m of this.meshes) {
@@ -33,8 +34,8 @@ FX.ProceduralParticleSystem = class {
     }
     this.pool = pools.create('particles', cap, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), col: new THREE.Color(), r: 0, r0: 0, age: 0, life: 1, T: null, safe: 0, rest: false, bounces: 0, sec: false, spin: new THREE.Quaternion(), _i: -1 }));
     this.ray = new THREE.Raycaster(); this.ray.layers.enableAll();
-    this.tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new THREE.Vector3(), d: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), c: new THREE.Color() };
-    this.raysLeft = 0;
+    this.tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), s: new THREE.Vector3(), d: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), c: new THREE.Color(), c2: new THREE.Vector3() };
+    this.raysLeft = 0; this.seq = 0;
   }
   setQuality(Q) { this.Q = Q; this.pool.setLimit(Q.particles); }
   // how much of a burst to make: the quality budget, and fewer far from the eye (LOD)
@@ -54,10 +55,18 @@ FX.ProceduralParticleSystem = class {
       const sizeT = (P.r - o.size[0]) / Math.max(1e-6, o.size[1] - o.size[0]);
       P.v.copy(d).multiplyScalar(FX.rand(o.speed[0], o.speed[1]) * (1.15 - .4 * sizeT));
       if (o.inherit) P.v.add(o.inherit);
+      P.id = ++this.seq; P.link = null; P.ax = T === FX.PTYPES.gib ? FX.rand(.4, .8) : T === FX.PTYPES.fluff ? FX.rand(.2, .4) : 1; if (P.ax < 1) P.spin.setFromUnitVectors(this.tmp.up, FX.cone(this.tmp.up, Math.PI, this.tmp.a));
+      if (o.chain) { const c = o.chain; if (c.p && c.p.id === c.id && c.p.age < .08) { P.link = c.p; P.lid = c.id; } c.p = P; c.id = P.id; }
       P.col.copy(o.colors[0]).lerp(o.colors[1], Math.random());
       if (T.fixedStretch) P.spin.setFromUnitVectors(this.tmp.up, FX.cone(this.tmp.up, Math.PI, this.tmp.a));
     }
     return n;
+  }
+  /* A rope of blood: n drops thrown together, from v0 at one end to v1 at the other, joined by a thread that thins as
+     they part and at last breaks into beads. */
+  strand(pos, v0, v1, n, size, colors) {
+    const c = {}, v = this.tmp.b, bx = FX.rand(-.5, .5), bz = FX.rand(-.5, .5); n = Math.round(n * this.lod(pos)); const o = { count: 1, min: 1, noLod: true, dir: v0, spread: 0, speed: [0, 0], size: [size * .6, size], sizeK: 1, colors, chain: c };
+    for (let i = 0; i < n; i++) { if (!this.spawn('blood', pos, o)) return; const u = i / Math.max(1, n - 1); v.copy(v0).lerp(v1, u); v.x += bx * u * u; v.y += Math.sin(u * 3.1) * .25; v.z += bz * u * u; c.p.v.copy(v); c.p.r = c.p.r0 = size * (.5 + .5 * Math.sin(3.1 * Math.min(1, u * .8 + .15))) * (i % 3 === 0 ? 1 : .72); }
   }
   update(dt) {
     const live = this.pool.live, W = this.world, t = this.tmp;
@@ -130,15 +139,20 @@ FX.ProceduralParticleSystem = class {
       let s = 1;
       if (T.fixedStretch) { t.q.copy(P.spin); s = 1 + T.stretch; }
       else if (T.stretch && sp > .3 && !P.rest) { t.q.setFromUnitVectors(t.up, t.d.copy(P.v).divideScalar(sp)); s = 1 + Math.min(T.maxStretch || 3, sp * T.stretch / Math.max(P.r * 400, .4)); }
-      else t.q.identity();
+      else if (P.ax < 1) t.q.copy(P.spin); else t.q.identity();
       // a drop stretched along its path keeps its volume
       const w = T.keepWidth ? P.r : P.r / Math.sqrt(s);
-      t.m.compose(P.p, t.q, t.s.set(w, P.r * s, w));
+      t.m.compose(P.p, t.q, t.s.set(w, P.r * s * P.ax, P.ax < 1 ? w * 1.25 : w));
       mesh.setMatrixAt(k[mi], t.m);
       if (T.glow) { const f = 1 - P.age / P.life; t.c.copy(P.col).multiplyScalar(.4 + 2.6 * f * f); mesh.setColorAt(k[mi], t.c); }
       else if (P.type === 'blood' && P.rest) mesh.setColorAt(k[mi], t.c.copy(P.col).multiplyScalar(.5));
       else mesh.setColorAt(k[mi], P.col);
       k[mi]++;
+      if (P.link && k[0] < mesh.instanceMatrix.count) {
+        const L = P.link, d = t.d.copy(L.p).sub(P.p), l = d.length(); if (L.id !== P.lid || L._i < 0 || P.rest || l > .1) { P.link = null; continue; }
+        if (l < 1e-4) continue; const w = Math.min(P.r, L.r) * Math.min(.95, Math.sqrt(.016 / (l + .004))) * (1 - l * 7);
+        t.m.compose(t.c2.copy(P.p).addScaledVector(d, .5), t.q.setFromUnitVectors(t.up, d.divideScalar(l)), t.s.set(w, l * .62 + w, w)); mesh.setMatrixAt(k[mi], t.m); mesh.setColorAt(k[mi], P.col); k[mi]++;
+      }
     }
     this.meshes.forEach((m, i) => { m.count = k[i]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
   }

@@ -29,7 +29,7 @@ function makeFX(o) {
     blood: [C(.30, .008, .006), C(.14, .003, .003)],
     fluff: [C(.80, .76, .66), C(.95, .93, .88)],
     artery: [C(.42, .010, .008), C(.24, .005, .004)],
-    gib: [C(.30, .02, .02), C(.55, .12, .10)],
+    gib: [C(.20, .008, .008), C(.32, .035, .028)],
     spark: [C(1, .5, .12), C(1, .78, .35)],
     splinter: [C(.40, .28, .16), C(.58, .43, .27)],
     dust: { dirt: [C(.40, .33, .25), C(.55, .47, .37)], stone: [C(.45, .43, .40), C(.60, .58, .55)], wood: [C(.32, .24, .15), C(.45, .35, .24)] },
@@ -111,8 +111,13 @@ function makeFX(o) {
       ps.spawn('blood', ev.pos, { count: 22 + 40 * I, dir: d, spread: .85, speed: [.4, 1.8 + 3 * I], size: [.0007, .0055], inherit, colors: pal.blood, jitter: .02, min: 8 });
     }
     ps.spawn('blood', ev.pos, { count: 8 + 10 * I, dir: swing, spread: .35, speed: [1.5, 2.5 + 2.5 * I], size: [.0015, .004], inherit, colors: pal.blood });
-    ps.spawn('gib', ev.pos, { count: 6 + 14 * I, dir: swing, spread: 1.1, speed: [.6, 2 + 2 * I], size: [.003, .009], inherit, colors: pal.gib, jitter: .03, min: 3 });
-    ps.spawn('fluff', ev.pos, { count: 4 + 8 * I, dir: t.up, spread: 1.5, speed: [.3, 1.2 + I], size: [.003, .008], colors: pal.fluff, jitter: .04 });
+    ps.spawn('gib', ev.pos, { count: 6 + 14 * I, dir: swing, spread: 1.1, speed: [.6, 2 + 2 * I], size: [.0025, .0068], inherit, colors: pal.gib, jitter: .03, min: 3 });
+    { // sheets of blood off the blade, along the swing and off to each side
+      const side = n.clone().cross(swing).normalize(), big = /^(torso|head)/.test(ev.cut), m = big ? 6 : 4;
+      for (let k = 0; k < m; k++) { const a = swing.clone().multiplyScalar(FX.rand(.5, 1)).addScaledVector(n, FX.rand(-.8, .8)).addScaledVector(side, FX.rand(-.6, .6)).addScaledVector(t.up, FX.rand(.1, .7)).normalize(), b = a.clone().addScaledVector(side, FX.rand(-.5, .5)).addScaledVector(t.up, FX.rand(-.2, .4)).normalize(), s = (1.1 + 2.2 * I) * FX.rand(.6, 1.1);
+        a.multiplyScalar(s * .35); b.multiplyScalar(s); if (inherit) { a.add(inherit); b.add(inherit); } ps.strand(ev.pos.clone().addScaledVector(side, FX.rand(-.05, .05)), a, b, big ? 15 : 11, FX.rand(.0022, .0046), pal.blood); }
+    }
+    ps.spawn('fluff', ev.pos, { count: 1 + 2 * I, dir: t.up, spread: 1.5, speed: [.3, 1.2 + I], size: [.002, .005], colors: pal.fluff, jitter: .04 });
     // the blade wears the cut: a smear along its edge where it went through
     markBlade(ev.pos, 2.2, .016 + .01 * I, 1, .5);
     wetBlade(1); ragdoll.onCut(ev);

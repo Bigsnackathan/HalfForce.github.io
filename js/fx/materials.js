@@ -44,7 +44,7 @@ FX.DynamicMaterialSystem = class {
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + (tissue ? FX.TISSUE_GLSL : '') + FX.SURFACE_GLSL);
       if (tissue) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FX.TISSUE_BUMP);
     };
-    m.customProgramCacheKey = () => tissue ? 'fxtissue1' : 'fxsurf4';
+    m.customProgramCacheKey = () => tissue ? 'fxtissue2' : 'fxsurf4';
     this.orig.set(m, orig); this.clones++;
     return m;
   }
@@ -243,6 +243,12 @@ float fxH0 = 0.;
   } else if (K < 7.5) { col = C * (.85 + .25 * n); col = mix(col, vec3(.45, .05, .05), .5 * (1. - smoothstep(0., .03, abs(fxN(p * 60.) - .5)))); rough = .2; fxH0 = n2 * .2; }   // brain
   else if (K < 8.5) { col = C * (.7 + .5 * n); rough = .2; fxH0 = n * .4; }                                                                  // the wall of the chest
   else { col = C; rough = .25; }
+  if (K < 3.5 || (K > 4.5 && K < 6.5)) {                              // blood welling up over it, creeping, thickest in the hollows
+    float fl = fxN(p * 26. + vec3(0., uFxTime * .035, 0.)) * .7 + n * .3, wl = smoothstep(.47, .66, fl) * (K < .5 ? .85 : K > 2.5 && K < 3.5 ? .7 : .5);
+    if (K > 2.5 && K < 3.5) { float mb = 1. - smoothstep(.0, .022, abs(fxN(p * 74. + 11.) - .5)); col = mix(col, vec3(.56, .36, .22), mb * .55); }   // fat marbled through the meat
+    if (K < .5) col = mix(col, vec3(.20, .012, .008), .55);           // the edge of the cloth drinks it
+    col = mix(col, vec3(.13, .003, .003), wl); rough = mix(rough, .15, wl); fxH0 = mix(fxH0, .5, wl * .8);
+  }
   diffuseColor.rgb = col; roughnessFactor = rough; metalnessFactor = 0.;
 }
 `;

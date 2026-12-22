@@ -56,7 +56,7 @@ function makeDummy(scene, renderer, phys, opts) {
     p.obj.traverse(o => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); });   // (a whole part's geometry is shared by every monkey)
     const k = pieces.indexOf(p); if (k >= 0) pieces.splice(k, 1);
   }
-  function reset() { spineOut = false;
+  function reset() { spineOut = false; later.length = 0;
     for (const j of joints.slice()) unjoint(j);
     for (const p of pieces.slice()) removePiece(p);
     scene.remove(mk.root);
@@ -314,7 +314,7 @@ function makeDummy(scene, renderer, phys, opts) {
     const mid = new V3(); (part.userData.box || SLICER.localBox(part)).getCenter(mid); mid.applyMatrix4(part.matrixWorld);
     events.push({ cut: p.name, pos: plane.projectPoint(mid, new V3()), normal: plane.normal.clone(), from: part, objs: [kp.obj, op.obj], bodies: [kp.body, op.body], dir: dir ? dir.clone() : new V3(), speed: speed || 3 });
     events[events.length - 1].arteries = [kp.obj, op.obj].map(o => o.userData.arteries || []);
-    if (!quiet && /^(torso|head)/.test(p.name)) { scene.updateMatrixWorld(); spill(kp.obj, plane, dir || new V3()); spill(op.obj, plane, dir || new V3()); }
+    if (!quiet && /^(torso|head)/.test(p.name)) for (const o of [kp.obj, op.obj]) { o.updateMatrixWorld(true); later.push({ obj: o, pl: plane.clone().applyMatrix4(new THREE.Matrix4().copy(o.matrixWorld).invert()), dir: (dir || new V3()).clone() }); }   // (what falls out follows over the next frames: no hitch)
     budget();
     return [kp.obj, op.obj];
   }
@@ -384,6 +384,7 @@ function makeDummy(scene, renderer, phys, opts) {
   }
   /* Organs that a big cut has set loose slide out: whole lumps (never ones the blade went through) near the opening become
      pieces of their own. The brain can drop out of the smaller part of a split head. */
+  const later = [];
   function spill(obj, plane, dir) {
     const U = obj.userData, L = U.src; if (!L || !U.section || pieces.length > MAX_PIECES - 3) return;
     const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert(), pl = plane.clone().applyMatrix4(inv), head = /^head/.test(U.name || ''), max = head ? 1 : 2; let n = 0;
@@ -452,6 +453,14 @@ function makeDummy(scene, renderer, phys, opts) {
     }
   }
 
+  // an organ is a bag of jelly: a knock or a squeeze flattens it, and it wobbles back
+  function wobble(p, dt) {
+    const v = p.body.velocity, u = p.was || (p.was = new C.Vec3(v.x, v.y, v.z)), hit = Math.hypot(v.x - u.x, v.y - u.y, v.z - u.z); u.copy(v);
+    if (hit > .5) p.sv = (p.sv || 0) - Math.min(7, hit * 2.6);
+    const s = p.sq || 0, to = p.squeeze ? -.36 : 0; if (!p.squeeze && !hit && Math.abs(s) < .002 && Math.abs(p.sv || 0) < .02) return;
+    p.sv = ((p.sv || 0) + (to - s) * 420 * dt) * Math.exp(-7 * dt); p.sq = Math.max(-.45, Math.min(.4, s + p.sv * dt)); const w = 1 / Math.sqrt(1 + p.sq); p.obj.scale.set(w, 1 + p.sq, w);
+  }
+
   /* ---------- per frame ---------- */
   function preStep(dt, watchPos) {
     watch = watchPos || null;
@@ -461,8 +470,10 @@ function makeDummy(scene, renderer, phys, opts) {
     }
     if (mode === 'stand') { stand(dt); for (const p of pieces) { p.obj.updateMatrixWorld(true); syncBody(p, dt); } }
   }
-  function postStep() {
+  function postStep(dt) {
+    if (later.length) { const s = later.shift(), p = s.obj.userData.piece; if (p && pieces.includes(p)) { s.obj.updateMatrixWorld(true); spill(s.obj, s.pl.applyMatrix4(s.obj.matrixWorld), s.dir); } }
     if (mode === 'stand') return;
+    if (dt > 0) for (const p of pieces) if (p.soft) wobble(p, Math.min(dt, .033));
     const now = performance.now();
     // a sleeping part holds what's joined to it like a nail: if one end of a joint is moving, the other wakes too
     for (const j of joints) { const a = j.a.body, b = j.b.body, sa = a.sleepState === 2; if (sa !== (b.sleepState === 2)) { const m = sa ? b : a; if (m.velocity.norm2() + m.angularVelocity.norm2() * .05 > .04) (sa ? a : b).wakeUp(); } }

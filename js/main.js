@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.15.0';
+  const VERSION = '0.16.0';
   const TEST = location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -165,7 +165,8 @@
       gripWas[i] = down;
       if (!c) return;
       const holds = sword.S.hands.some(h => h.i === i);
-      if (down && !was && !holds && !gun.holds(i)) { if (sword.S.hands.length === 0 && gun.holds(i)) {} else if (!(gun.holds(1 - i)) && sword.tryGrab(i, palms[i])) buzz(c, .5, 50); else if (gun.tryGrab(i, palms[i], c.grip.getWorldQuaternion(new THREE.Quaternion()))) buzz(c, .45, 40); else { const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); if (props.grab(i, { pos: palms[i], quat: q })) buzz(c, .35, 40); } }
+      if (down && !was && !holds && !gun.holds(i)) { if (sword.S.hands.length === 0 && gun.holds(i)) {} else if (!(gun.holds(1 - i)) && sword.tryGrab(i, palms[i])) buzz(c, .5, 50); else if (gun.tryGrab(i, palms[i], c.grip.getWorldQuaternion(new THREE.Quaternion()))) buzz(c, .45, 40); else { const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); if (rip.gutGrab(i, palms[i])) buzz(c, .6, 60); else if (props.grab(i, { pos: palms[i], quat: q })) buzz(c, .35, 40); } }
+      rip.gutDrive(i, down ? palms[i] : null);
       if (!down && was && gun.holds(i)) gun.letGo(i);
       if (!down && props.held[i]) props.release(i);
       if (!down && was && holds) sword.release(i, avatar.torsoPos, avatar.torsoQuat);
@@ -175,7 +176,7 @@
       // Y (left controller): look under the dummy's clothes
       if (i === 0) { const y = !!(c.gp.buttons[5] && c.gp.buttons[5].pressed); if (y && !yWas && gun.holds(0) !== 'main') { dummy.setView(dummy.view + 1); buzz(c, .3, 30); } yWas = y; }
     });
-    const carrying = [0, 1].map(i => !!props.held[i]), onGun = [0, 1].map(i => gun.holds(i)), holding = [0, 1].map(i => carrying[i] || !!onGun[i] || sword.S.hands.some(h => h.i === i));
+    const carrying = [0, 1].map(i => !!props.held[i]), onGun = [0, 1].map(i => gun.holds(i)), gutting = [0, 1].map(i => !!rip.gutHeld(i)), holding = [0, 1].map(i => carrying[i] || gutting[i] || !!onGun[i] || sword.S.hands.some(h => h.i === i));
     /* your height: the game maps your real standing eye height (learned as you play) to EYE_VR above the ground, so
        the ground is a slight bend away (as in Gorilla Tag) whether you're tall, short or sitting; crouch and your view
        goes down with you */
@@ -192,7 +193,7 @@
     if (head.y < -25 || Math.hypot(head.x, head.z) > 140) { rig.position.add(SPAWN.clone().sub(head).setY(1.2 - (head.y - rig.position.y))); ape.reset(rig); }
     // what the sword should follow: each holding hand's palm and controller orientation
     // (the sword's grip follows the controller's grip origin: the handle sits in your fist where the real one is)
-    swordTargets = C2.map((c, i) => { if (!c || !holding[i] || carrying[i] || onGun[i]) return null; const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); return { pos: c.grip.getWorldPosition(new V3()), quat: q }; });
+    swordTargets = C2.map((c, i) => { if (!c || !holding[i] || carrying[i] || gutting[i] || onGun[i]) return null; const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); return { pos: c.grip.getWorldPosition(new V3()), quat: q }; });
     props.drive(C2.map((c, i) => { if (!c || !carrying[i]) return null; const q = new THREE.Quaternion(); c.grip.getWorldQuaternion(q); return { pos: PALM.clone().applyMatrix4(c.grip.matrixWorld), quat: q }; }), dt);
     // your hands in the physics: they knock loose things about, and the standing dummy stops them and is pushed
     const free = C2.map((c, i) => c && !holding[i] ? ape.handPos(i).clone() : null);
@@ -284,6 +285,12 @@
     else if (ev.kind === 'snap') { if (ev.what === 'tendon') { crunchFX(.9, 1); thudFX(.35); ripBuzz(.8, 25); } else if (ev.what === 'pipe') { wetFX(.9, 900, .12); thudFX(.5); ripBuzz(.7, 40); } else if (ev.what === 'gut') { wetFX(1.1, 300, .3); wetFX(.6, 1100, .12); ripBuzz(.7, 50); } else wetFX(ev.what === 'vessel' ? .5 : .55, ev.what === 'vessel' ? 1500 : 620, .1); }
     else if (ev.kind === 'out') { crunchFX(1.1 * k, 7); wetFX(1.2 * k, 330, .5); wetFX(.8, 1000, .35); thudFX(1.1 * k); ripBuzz(1, 200 * k); jolt(k); slow = Math.max(slow, .5 * k); }
   });
+  // how a blade going right through feels: a limb is a wet chop, the neck cracks, the body opens with a moment to see it
+  let slicedAt = 0; const gutAt = new V3();
+  function sliceFX(ev) {
+    const big = /^torso/.test(ev.cut), head = /^head/.test(ev.cut), now = performance.now(), k = big ? 1 : head ? .9 : .6; if (now - slicedAt < 60) return; slicedAt = now;
+    wetFX(1.1 * k, 520, .3 + .25 * k); wetFX(.7 * k, 1500, .18); crunchFX(.95 * k, big ? 7 : head ? 5 : 3); thudFX(.8 * k); setTimeout(() => wetFX(.8 * k, 340, .5 * k), 130); slow = Math.max(slow, big ? .4 : head ? .3 : .12);
+  }
   let slow = 0;                                                 // a moment of slow motion when it gives way
   // the body jerks with every bone that comes loose
   const jolt = k => { for (const p of dummy.pieces) if (p.body.type === CANNON.Body.DYNAMIC && /^(torso|upper|fore)/.test(p.name)) { const v = p.body.angularVelocity, u = p.name[0] === 't' ? 1.2 : 3; v.x += (Math.random() - .5) * u * k; v.z += (Math.random() - .5) * u * k; p.body.velocity.y += .18 * k; p.body.wakeUp(); } };
@@ -316,7 +323,9 @@
     if (!started) return;
     if (e.code === 'KeyT' && !e.repeat) { if (gun.S.where === 'hand') gunToggle(); ripStart(); }
     if (e.code === 'KeyG') { if (ripT && !ripT.end) return; ripT = null; }
-    if (e.code === 'KeyG' && sword.S.state !== 'held' && gun.S.where !== 'hand') { if (props.held[1]) { const f = new V3(0, .12, -1).normalize().applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); props.release(1, f.multiplyScalar(Math.min(7.5, 26 / (props.held[1].body.mass + 2)))); } else { const d = new V3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); for (const r of [.5, .8, 1.1, 1.4]) if (props.grab(1, Object.assign(carryAt(), { pos: camera.position.clone().addScaledVector(d, r) }), .28, true)) break; } }
+    if (e.code === 'KeyG' && rip.gutHeld(1)) { rip.gutDrive(1, null); return; }
+    if (e.code === 'KeyG' && sword.S.state !== 'held' && gun.S.where !== 'hand') { if (props.held[1]) { const f = new V3(0, .12, -1).normalize().applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); props.release(1, f.multiplyScalar(Math.min(7.5, 26 / (props.held[1].body.mass + 2)))); } else { const d = new V3(0, 0, -1).applyEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ')); for (const r of [.4, .6, .8, 1, 1.2, 1.4]) { const p = camera.position.clone().addScaledVector(d, r); if (rip.gutGrab(1, p, .1)) { gutAt.copy(p); return; } }
+      for (const r of [.5, .8, 1.1, 1.4]) if (props.grab(1, Object.assign(carryAt(), { pos: camera.position.clone().addScaledVector(d, r) }), .28, true)) break; } }
     if (e.code === 'KeyF') { if (gun.S.where === 'hand') gunToggle(); ripT = null; props.release(0); props.release(1); const was = sword.S.state; sword.desktopToggle(avatar.torsoPos, avatar.torsoQuat); if (sword.S.state === 'held' && was !== 'held') drawT = { t: 0, p: sword.S.pos.clone(), q: sword.S.quat.clone() }; }
     if (e.code === 'KeyQ' && !e.repeat) gunToggle();
     if (e.code === 'KeyC' && !e.repeat && gun.S.where === 'hand' && !gunJob) gunJob = { what: 'rack', t: 0 };
@@ -453,6 +462,17 @@
   let started = false;
   function start() { started = true; $('title').classList.add('gone'); $('hud').classList.remove('gone'); }
   const playBtn = $('play'); playBtn.disabled = true; playBtn.textContent = 'LOADING…';
+  /* The first big cut used to stop the game for a tenth of a second while the browser got its slicing code and shaders
+     ready. So a few cuts are made and drawn once here, behind the loading screen, and then the dummy is put back. */
+  function warmUp() {
+    try {
+      rip.warm(); const pl = (n, y) => { const p = dummy.pieces.find(p => p.name === n); if (!p) return; p.obj.updateMatrixWorld(true); dummy.cut(p.obj, new THREE.Plane().setFromNormalAndCoplanarPoint(new V3(.1, 1, 0).normalize().transformDirection(p.obj.matrixWorld), new V3(0, y, 0).applyMatrix4(p.obj.matrixWorld)), new V3(1, 0, 0), 6); };
+      for (const [n, y] of [['torsoL', .02], ['upperR', .14], ['head', .03]]) { pl(n, y); frame(1 / 60); frame(1 / 60); frame(1 / 60); }
+      const at = camera.position.clone(), q = camera.quaternion.clone(); camera.position.set(0, 1, -1.4); camera.lookAt(0, .5, .9); renderer.render(scene, camera); camera.position.copy(at); camera.quaternion.copy(q);
+    } catch (e) { console.warn('warm-up', e); }
+    dummy.reset(); dummy.events.length = 0; rip.clear(); fx.cleanBodies(); fx.ps.clear(); fx.env.clear(); slow = 0;
+  }
+  if (map.ready && !window.__hfNoWarm) map.ready = map.ready.then(() => new Promise(r => setTimeout(() => { warmUp(); r(); }, 0)));
   (map.ready || Promise.resolve()).then(() => { playBtn.disabled = false; playBtn.textContent = 'TRAINING'; window.__hfReady = true; });
   $('play').onclick = () => { start(); audio(); if (!('ontouchstart' in window) && el.requestPointerLock) el.requestPointerLock(); };
   const vrBtn = $('vr');
@@ -486,6 +506,7 @@
     else {
       moveDesktop(started ? dt : 0);
       swordTargets = sword.S.state === 'held' ? desktopSwordTarget(dt) : [null, null];
+      if (rip.gutHeld(1)) { const k = carryAt().pos.sub(gutAt), m = 2.2 * dt; if (k.length() > m) k.setLength(m); rip.gutDrive(1, gutAt.add(k)); }
       if (!ripStep(dt)) props.drive([null, props.held[1] ? carryAt() : null], dt);
       gunIn = gunDesktop(dt);
     }
@@ -495,7 +516,7 @@
     // (slow motion: the world only, never your own view or hands)
     slow = Math.max(0, slow - dt); const wdt = slow > 0 ? dt * .4 : dt;
     if (dt > 0) phys.step(wdt);
-    dummy.postStep(); props.post();
+    for (const p of dummy.pieces) if (p.soft) p.squeeze = props.held.some(h => h && h.item === p); dummy.postStep(wdt); props.post();
     gun.update(dt, wdt, gunIn);
     // your hands go where the gun is, not where the controllers are
     if (vr) gun.handPoses().forEach((g, i) => { if (g && vrHands[i]) vrHands[i] = gunHand(g, i); });
@@ -509,7 +530,7 @@
       const camQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(P.pitch, P.yaw, 0, 'YXZ'));
       const body = gait.update(Math.max(dt, 1e-3), P.pos, P.yaw, holding);
       const onSword = sword.handPoses();
-      const onGun = gun.handPoses(), hands = body.hands.map((h, i) => { if (onGun[i]) return gunHand(onGun[i], i); if (i === 0 && gunIn[0]) { const q = gunIn[0].quat.clone().multiply(fixQ[0]); return { pos: handOrigin(gunIn[0].pos, q), quat: q, grip: .5, trig: .5 }; } if (props.held[i] && ripT && !ripT.end) { const q = camQ.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.3, 0, (i ? 1 : -1) * 1.2))); return { pos: props.held[i].hand.pos.clone().sub(props.held[i].slip || ZERO3).add(new V3(i ? .15 : -.13, i ? .02 : .05, .06).applyQuaternion(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), P.yaw))), quat: q, grip: .5, trig: .5 }; } if (i === 1 && props.held[1]) { const k = carryAt(), q = k.quat.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.5, 0, 0))), b = props.held[1].body; return { pos: new V3(b.position.x, b.position.y - .02, b.position.z).add(new V3(.03, -.05, .1).applyQuaternion(k.quat)), quat: q, grip: .35, trig: .35 }; } if (onSword[i]) { const q = onSword[i].quat.clone().multiply(fixQ[i]); return { pos: handOrigin(onSword[i].pos, q), quat: q, grip: 1, trig: 1 }; } return h ? { pos: h.pos, quat: h.quat, grip: .75, trig: .75 } : null; });
+      const onGun = gun.handPoses(), hands = body.hands.map((h, i) => { if (onGun[i]) return gunHand(onGun[i], i); if (i === 0 && gunIn[0]) { const q = gunIn[0].quat.clone().multiply(fixQ[0]); return { pos: handOrigin(gunIn[0].pos, q), quat: q, grip: .5, trig: .5 }; } if (props.held[i] && ripT && !ripT.end) { const q = camQ.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.3, 0, (i ? 1 : -1) * 1.2))); return { pos: props.held[i].hand.pos.clone().sub(props.held[i].slip || ZERO3).add(new V3(i ? .15 : -.13, i ? .02 : .05, .06).applyQuaternion(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), P.yaw))), quat: q, grip: .5, trig: .5 }; } if (i === 1 && rip.gutHeld(1)) { const k = carryAt(), q = k.quat.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.3, 0, 0))); return { pos: handOrigin(gutAt, q), quat: q, grip: 1, trig: 1 }; } if (i === 1 && props.held[1]) { const k = carryAt(), q = k.quat.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.5, 0, 0))), b = props.held[1].body; return { pos: new V3(b.position.x, b.position.y - .02, b.position.z).add(new V3(.03, -.05, .1).applyQuaternion(k.quat)), quat: q, grip: .35, trig: .35 }; } if (onSword[i]) { const q = onSword[i].quat.clone().multiply(fixQ[i]); return { pos: handOrigin(onSword[i].pos, q), quat: q, grip: 1, trig: 1 }; } return h ? { pos: h.pos, quat: h.quat, grip: .75, trig: .75 } : null; });
       avatar.pose(camera.position, camQ, hands, dt, body);
       if (third) {   // pull the camera back over the shoulder, without going through walls
         const back = new V3(0, .25, 2.2).applyEuler(new THREE.Euler(P.pitch * .5, P.yaw, 0, 'YXZ'));
@@ -526,7 +547,7 @@
       const buzzAll = (a, ms) => { if (vr) sword.S.hands.forEach(h => buzz(bySide(h.i ? 'right' : 'left'), a, ms)); };
       if (ev.fork) fx.emit({ type: 'fork', fork: ev.fork });
       else if (ev.redress) fx.emit({ type: 'redress', obj: ev.obj });
-      else if (ev.cut) { fx.emit(Object.assign({ type: 'cut' }, ev)); cutFX(); buzzAll(1, 80); }
+      else if (ev.cut) { fx.emit(Object.assign({ type: 'cut' }, ev)); cutFX(); buzzAll(1, 80); sliceFX(ev); }
       else if (ev.spill) fx.emit(Object.assign({ type: 'spill' }, ev));
       else if (ev.wound) { fx.emit(Object.assign({ type: 'wound' }, ev)); if (ev.kind === 'slash') { cutFX(.55); buzzAll(.8, 50); } else buzzAll(.25, 20); }
       else if (ev.shot) fx.emit(Object.assign({ type: 'shot' }, ev));

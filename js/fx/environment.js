@@ -131,7 +131,7 @@ FX.DECAL_GLSL = `
   float n = fxN(q3 * 3.) ;
   if (uFxOct > 1.5) n = n * .62 + fxN(q3 * 8.3 + 2.) * .38;
   float dist = length(vQ), a = 0.;
-  vec3 col = vec3(0.); float rough = .8;
+  vec3 col = vec3(0.); float rough = .8, pw = 0.;
   if (kind < 1.5) {
     float grow = mix(.6, 1., smoothstep(0., .35, age));            // it spreads as it lands
     float w = exp(-age / (surf < .5 ? 40. : 150.));                // wet → dry: fast on dirt (it soaks in), slow on stone
@@ -149,7 +149,8 @@ FX.DECAL_GLSL = `
       col = mix(vec3(.085, .011, .008), vec3(.2, .006, .005), w);
     }
     rough = mix(.88, surf < .5 ? .45 : .1, w);
-    if (surf < .5) { col *= .5; rough = mix(.96, .72, w); a = min(1., a * 1.3); }                         // dirt drinks it: darker, flatter
+    if (kind < .5) { float pool = smoothstep(.62, .2, dist / grow + (n - .5) * .5) * w * smoothstep(.03, .12, min(vD1.x, vD1.y)); pw = pool; col *= 1. - .35 * pool; }
+    if (surf < .5) { col *= .36; rough = mix(mix(.96, .8, w), .36, pw); a = min(1., a * 1.3); }                         // dirt drinks it: darker, flatter
   } else if (kind < 2.5) {                                       // dust scuff
     a = (1. - smoothstep(.15, 1., dist + (n - .5) * .7)) * .55;
     col = surf < .5 ? vec3(.17, .125, .085) : vec3(.36, .31, .25);
