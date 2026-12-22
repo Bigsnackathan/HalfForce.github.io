@@ -1,5 +1,5 @@
 /* Playing together, underneath: finding rooms and wiring the players in one straight to each other.
-   There is no game server. Players find each other through public message relays (MQTT over secure web sockets; three
+   There is no game server. Players find each other through public message relays (MQTT over secure web sockets; four
    are used at once, so one being down doesn't matter), then talk directly, browser to browser (WebRTC), everyone to
    everyone. So nobody is "the host": anyone can leave and the room carries on.
    - What goes through the relays to set up a connection is encrypted with a key made from the room's code.
@@ -7,7 +7,7 @@
      only to friends, each over a secret the two of you share.
    Two channels to each player: `r` arrives in order and always (hits, scores), `u` is quick and may drop (movement). */
 function makeNet(o) {   // o: { join(peer), leave(peer, why), msg(peer, obj), bin(peer, DataView), changed(), info() }
-  const PROTO = 1, MAX = 6, ROOT = 'halfforce/v1/', RELAYS = (DEV && window.__relays) || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
+  const PROTO = 1, MAX = 6, ROOT = 'halfforce/v1/', RELAYS = (DEV && window.__relays) || ['wss://broker.emqx.io:8084/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt', 'wss://broker.hivemq.com:8884/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
   const ICE = { iceServers: DEV && window.__relays ? [] : [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }], bundlePolicy: 'max-bundle' };
   const now = VAULT.now, enc = new TextEncoder(), dec = new TextDecoder(), hex = u => [...u].map(b => b.toString(16).padStart(2, '0')).join(''), sim = { lag: 0, jitter: 0, loss: 0 };
   const LET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', word = n => [...VAULT.bytes(n)].map(b => LET[b % 32]).join('');

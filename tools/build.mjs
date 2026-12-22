@@ -19,7 +19,7 @@ if (d > 0) {
   // (the build before this one stays a while, for pages already open or cached)
   const old = fs.readdirSync(root).filter(f => /^game\.\w+\.js$/.test(f) && f !== name).map(f => [f, fs.statSync(path.join(root, f)).mtimeMs]).sort((a, b) => b[1] - a[1]); for (const [f] of old.slice(1)) fs.unlinkSync(path.join(root, f));
   fs.writeFileSync(path.join(root, name), code);
-  const csp = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884 wss://test.mosquitto.org:8081; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
+  const csp = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss://broker.emqx.io:8084 wss://mqtt.eclipseprojects.io wss://broker.hivemq.com:8884 wss://test.mosquitto.org:8081; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
   fs.writeFileSync(path.join(root, 'check.html'), rd('src/check.html').replace('<!--POLICY-->', `<meta http-equiv="Content-Security-Policy" content="${csp}">`).replace('<!--SCRIPTS-->', `<script src="${cn}"></script>`));
   fs.writeFileSync(path.join(root, 'index.html'), page.replace('<!--POLICY-->', `<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="referrer" content="no-referrer">`).replace('<!--SCRIPTS-->', `<script src="${name}" integrity="sha384-${sha(code, 'sha384', 'base64')}" crossorigin="anonymous"></script>`)); console.log(name, (code.length / 1e6).toFixed(2), 'MB');
 }
