@@ -310,12 +310,18 @@ const MONKEY = (() => {
         const fwdH = new V3(0, 0, -1).applyQuaternion(H.quat);
         const Wr = H.pos.clone().addScaledVector(fwdH, -D.WRIST);
         let Dv = Wr.clone().sub(S); let d = Dv.length(); Dv.divideScalar(d || 1);
-        const reach = D.UP + D.FORE - .002; if (d > reach) d = reach; if (d < .08) d = .08;
+        // the player's arms stretch to reach the controllers (as in Gorilla Tag: your real reach is longer than the
+        // monkey's arms); the dummy's don't
+        let k = 1;
+        if (opts.stretch && d > (D.UP + D.FORE) * .97) k = Math.min(opts.stretch, d / ((D.UP + D.FORE) * .97));
+        const UPk = D.UP * k, FOk = D.FORE * k;
+        U.scale.y = F.scale.y = k;
+        const reach = UPk + FOk - .002; if (d > reach) d = reach; if (d < .08) d = .08;
         const Wc = S.clone().addScaledVector(Dv, d);
         const pole = up.clone().multiplyScalar(-1).addScaledVector(right, side * .9).addScaledVector(fwd, -.35).normalize();
         const perp = pole.clone().addScaledVector(Dv, -pole.dot(Dv)).normalize();
-        const cosA = THREE.MathUtils.clamp((D.UP * D.UP + d * d - D.FORE * D.FORE) / (2 * D.UP * d), -1, 1);
-        const E = S.clone().addScaledVector(Dv, D.UP * cosA).addScaledVector(perp, D.UP * Math.sqrt(1 - cosA * cosA));
+        const cosA = THREE.MathUtils.clamp((UPk * UPk + d * d - FOk * FOk) / (2 * UPk * d), -1, 1);
+        const E = S.clone().addScaledVector(Dv, UPk * cosA).addScaledVector(perp, UPk * Math.sqrt(1 - cosA * cosA));
         const sv = right.clone().multiplyScalar(side);
         if (!skip[U.userData.part]) between(U, S, E, sv);
         if (!skip[F.userData.part]) between(F, E, Wc, sv);

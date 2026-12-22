@@ -85,7 +85,12 @@ FX.EnvironmentEffectController = class {
   // a fine drop landing near a fresh blood mark becomes part of it (no new quad): true if it joined one
   join(pos, within, gain) {
     const now = this.dms.G.uFxTime.value;
-    for (const d of this.pool.live) if (d.kind === 0 && now - d.birth < 20 && d.pos.distanceToSquared(pos) < within * within) { d.str = Math.min(1, d.str + gain); this.write(d); return true; }
+    for (const d of this.pool.live) if (d.kind === 0 && now - d.birth < 30 && d.pos.distanceToSquared(pos) < within * within) {
+      // the drop adds to the pool: a little darker, a little wider (if it still lies on the surface)
+      d.str = Math.min(1, d.str + gain);
+      if (Math.max(d.sx, d.sy) < .4 && this.cornersOn(d.pos, d.ax, d.ay, d.sx * 1.025, d.sy * 1.025)) { d.sx *= 1.025; d.sy *= 1.025; }
+      d.birth = Math.max(d.birth, now - 4); this.write(d); return true;
+    }
     return false;
   }
   write(d) {

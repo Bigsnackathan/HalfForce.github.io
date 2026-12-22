@@ -128,7 +128,14 @@ FX.RagdollEffectIntegration = class {
       const pulse = .55 + .45 * Math.sin(E.age * 8.5 + E.phase), rate = E.rate0 * Math.exp(-E.age / E.tau) * pulse;
       E.acc += rate * dt * this.Q.spawn;
       const n = Math.floor(E.acc); E.acc -= n;
-      if (n > 0) this.ps.spawn('blood', t.p, { count: n, noLod: true, dir: t.n, spread: .7, speed: [.15, .9 + 1.4 * pulse * Math.exp(-E.age / E.tau)], size: [.0007, .0032], inherit: t.v, colors: this.pal.blood, jitter: E.size * .25 });
+      if (n > 0) this.ps.spawn('blood', t.p, { count: n, noLod: true, dir: t.n, spread: .7, speed: [.1, .7 + 1.4 * pulse * Math.exp(-E.age / E.tau)], size: [.0009, .0042], inherit: t.v, colors: this.pal.blood, jitter: E.size * .25 });
+      // heavy drops running off the lowest edge of the wound and falling to the ground, steadily
+      E.drip = (E.drip || 0) - dt;
+      if (E.drip <= 0) {
+        E.drip = FX.rand(.08, .22) / Math.max(.35, Math.exp(-E.age / (E.tau * 2)));
+        const low = t.r.copy(t.p); low.y -= E.size * .45;
+        this.ps.spawn('blood', low, { count: 1, min: 1, noLod: true, dir: t.down.set(0, -1, 0), spread: .25, speed: [0, .15], size: [.0028, .0048], sizeK: 1, inherit: t.v, colors: this.pal.blood });
+      }
       // blood running from the cut face, downhill as the piece lies now
       E.run -= dt;
       if (E.run <= 0 && E.age < E.life * .8) {

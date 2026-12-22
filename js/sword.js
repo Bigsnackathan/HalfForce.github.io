@@ -277,9 +277,9 @@ function makeSword(scene, renderer, phys, opts) {
       if (r && r.severed) for (const o of r.severed) S.lastCut.set(o.uuid, now);   // the two new pieces don't get cut again by the same stroke
     }
   }
-  /* How deep one hit cuts (m): nothing below ~2 m/s at the edge, a few cm for a firm hit, ~12 cm for a full swing.
-     A forearm comes off in one good swing; a torso or a head takes several, or sawing. */
-  const slashDepth = sp => Math.max(0, Math.min(.16, (sp - 1.8) * .024));
+  /* How deep one hit cuts (m): a tap ~nothing, a firm hit a gash, a real swing goes through. At the edge: 3 m/s ~8 cm
+     (a deep gash, a hand or forearm off), 5 m/s ~19 cm (an arm, the head), 7 m/s ~30 cm (through the torso). */
+  const slashDepth = sp => Math.max(0, Math.min(.5, (sp - 1.6) * .055));
   /* The blade against the dummy this frame:
      - point first (the tip, moving along the blade, not much sideways): a stab, and the blade stays in;
      - the edge moving into it: a slash, which opens a wound as deep as the hit was hard (once per stroke);
@@ -303,7 +303,7 @@ function makeSword(scene, renderer, phys, opts) {
         const piece = dummy.stab(part, h.at, along, ax);
         if (piece) { lodge(piece, h.at, dummy); return; }
       }
-      if (sp > 1 && Math.abs(h.vel.dot(flat)) / sp > .75) continue;              // the flat slaps, it doesn't cut
+      if (sp > 1 && Math.abs(h.vel.dot(flat)) / sp > .9) continue;               // squarely with the flat: a slap, not a cut
       const r = per.get(part) || { at: h.at, press: 0, axial: 0, n: 0, vel: h.vel };
       const press = Math.abs(h.vel.dot(edge));
       if (press > r.press) { r.press = press; r.vel = h.vel; r.at = h.at; }
@@ -311,8 +311,10 @@ function makeSword(scene, renderer, phys, opts) {
     }
     for (const [part, r] of per) {
       let gain = 0, kind = 'saw';
-      if (r.press > 2 && now - (S.lastCut.get(part.uuid) || 0) > 260) { gain = slashDepth(r.press + r.axial * .3); kind = 'slash'; S.lastCut.set(part.uuid, now); }
-      if (r.axial > .35) gain += Math.min(.02, r.axial * dt * .32);              // sawing: each stroke bites a little deeper
+      // a slash: judged by the blade's whole speed across the part (an angled edge still cuts, a little less)
+      const cross = Math.sqrt(r.press * r.press + r.axial * r.axial * .35);
+      if (cross > 2 && now - (S.lastCut.get(part.uuid) || 0) > 260) { gain = slashDepth(cross); kind = 'slash'; S.lastCut.set(part.uuid, now); }
+      else if (r.axial > .2) gain += Math.min(.03, r.axial * dt * .6);           // sawing: each stroke bites deeper (a 20 cm stroke ~12 cm)
       if (gain < .0015) continue;
       // the cut's plane holds the blade and its edge; it goes in the way the edge faces into the part
       const c = new V3(); part.userData.box.getCenter(c); c.applyMatrix4(part.matrixWorld);

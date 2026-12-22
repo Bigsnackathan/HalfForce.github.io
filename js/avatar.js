@@ -5,7 +5,7 @@
 function makeAvatar(scene, renderer) {
   const V3 = THREE.Vector3, Q = THREE.Quaternion;
   const HEAD_LAYER = 3;
-  const mk = MONKEY.make(scene, renderer);
+  const mk = MONKEY.make(scene, renderer, { stretch: 1.9 });   // arms stretch to reach your hands
   const yAxis = new V3(0, 1, 0), e = new THREE.Euler(), tv = new V3();
   let bodyYaw = null;
   const torsoPos = new V3(), torsoQuat = new Q(), xAxis = new V3(1, 0, 0), tq = new Q(); let lean = 0;

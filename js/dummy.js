@@ -219,9 +219,10 @@ function makeDummy(scene, renderer, phys, opts) {
     if (hs.length >= 2) thick = THREE.MathUtils.clamp(hs[hs.length - 1].distance - hs[0].distance, .03, thick);
     const nL = plane.normal.clone().transformDirection(inv), atL = at.clone().applyMatrix4(inv);
     if (!p.wounds) p.wounds = [];
-    let w = p.wounds.find(w => Math.abs(w.n.dot(nL)) > .88 && Math.abs(w.n.dot(atL) - w.c) < .035);
+    // the same cut if the plane roughly matches and it's close (sawing wobbles; a second hit lands near the first)
+    let w = p.wounds.find(w => Math.abs(w.n.dot(nL)) > .7 && Math.abs(w.n.dot(atL) - w.c) < .06 && w.at.distanceTo(atL) < .2);
     if (!w) { w = { n: nL.clone(), c: nL.dot(atL), depth: 0, at: atL.clone(), dir: ld.clone() }; p.wounds.push(w); if (p.wounds.length > 6) p.wounds.shift(); }
-    w.depth += gain; w.at.lerp(atL, .3);
+    w.depth += gain; w.at.lerp(atL, .3); w.c = w.n.dot(w.at);
     const frac = Math.min(1, w.depth / Math.max(.02, thick * .85));
     if (frac >= 1) {
       // through: cut along the wound's own line

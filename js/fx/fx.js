@@ -164,7 +164,7 @@ function makeFX(o) {
       for (const sgn of [1, -1]) ps.spawn('blood', ev.at, { count: 5 + 220 * ev.gain, dir: out.clone().addScaledVector(ev.n, sgn * .6).normalize(), spread: .6, speed: [.6, 1.4 + ev.speed * .45], size: [.0006, .004], inherit, colors: pal.blood, min: 3 });
       if (ev.gain > .05) ps.spawn('gib', ev.at, { count: 1 + 30 * (ev.gain - .05), dir: out, spread: .9, speed: [.5, 1.8], size: [.002, .006], inherit, colors: pal.gib });
     } else ps.spawn('blood', ev.at, { count: 1 + 2 * Math.random(), dir: out, spread: .9, speed: [.2, .9], size: [.0006, .0025], inherit, colors: pal.blood });
-    ragdoll.bleed(obj, ev.at, out, half, 25 + 150 * ev.frac, FX.rand(4, 8) * (.4 + ev.frac), body);
+    ragdoll.bleed(obj, ev.at, out, half, 60 + 220 * ev.frac, FX.rand(7, 13) * (.5 + ev.frac), body);
     // the blade is bloodied where it bit
     markBlade(ev.at, 1.5, .012 + ev.depth * .1, .9, .3);
   }
@@ -174,14 +174,14 @@ function makeFX(o) {
     ch.mark(obj, ev.at.clone().addScaledVector(ev.axis, .004), null, .014 + Math.min(.01, ev.speed * .002), 4, .95, 0);
     const body = pieceBody(obj), inherit = body ? bodyVel(body) : null;
     ps.spawn('blood', ev.at, { count: 14 + ev.speed * 6, dir: out, spread: 1.1, speed: [.5, 1.2 + ev.speed * .4], size: [.0006, .0035], inherit, colors: pal.blood, min: 6 });
-    ragdoll.bleed(obj, ev.at, out, .03, 140, FX.rand(6, 10), body);
+    ragdoll.bleed(obj, ev.at, out, .03, 160, FX.rand(9, 14), body);
   }
   // pulled out: a gush from the hole, and the blade comes out red as far as it went in
   function unstab(ev) {
     const obj = ev.obj, out = ev.axis.clone().negate();
     const body = pieceBody(obj), inherit = body ? bodyVel(body) : null;
     ps.spawn('blood', ev.at, { count: 40, dir: out, spread: .55, speed: [.6, 2.6], size: [.0008, .0045], inherit, colors: pal.blood, min: 12 });
-    ragdoll.bleed(obj, ev.at, out, .035, 200, FX.rand(5, 9), body);
+    ragdoll.bleed(obj, ev.at, out, .035, 220, FX.rand(8, 13), body);
     const sw = o.sword.obj, c = ch.get(sw); if (!c) return;
     const S = o.sword.S, L = o.sword.L;
     const depth = Math.max(.05, Math.min(L.TIP - L.BLADE0, ev.depth || .2));
