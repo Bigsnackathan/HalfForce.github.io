@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.12.0';
+  const VERSION = '0.12.1';
   const TEST = location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -323,8 +323,8 @@
     const r = ripT; if (!r) return false; if (!props.held[1]) { props.release(0); ripT = null; return false; }
     r.t += dt; const S = rip.state;
     if (!r.end) {   // hauling: strain against the skin until it bursts, then drag the rest out
-      if (S && S.torn) r.far += dt * (.2 + .16 * Math.max(0, Math.sin(r.t * 5))); else r.far += (.2 + .05 * Math.max(0, Math.sin(r.t * 6)) - r.far) * Math.min(1, dt * 7) * Math.min(1, r.t * 1.5);
-      r.H.pos.copy(r.h0).addScaledVector(r.d, r.far + (S && S.torn ? .008 : .02) * Math.sin(r.t * 19) * Math.min(1, r.t));
+      r.far += dt * .5 * Math.min(1, r.t * 2.5);
+      r.H.pos.copy(r.h0).addScaledVector(r.d, r.far);
       if ((S && S.torn && !S.inside && !S.whole) || r.far > .85) r.end = r.t; props.drive([r.B, r.H], dt); return true;
     }
     if (props.held[0]) props.release(0);

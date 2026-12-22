@@ -89,6 +89,6 @@ stops your hands and body and is pushed or knocked over by them. Stones, buckets
 sword, scabbard, bell post, barrels, stones and props.
 
 **Pulling the head off** (`js/rip.js`). One hand on the head, the other on the body, and pull (hold T on desktop). The neck
-cracks open a little at a time, then gives way: muscle bands, tendons, windpipe and vessels stretch and break each in
+gives at once: muscle bands, tendons, windpipe and vessels stretch and break each in
 their own way, and the spine comes out with the skull, bone by bone. The body really loses its spine; the head keeps
 what was left of the neck and can still be cut.

@@ -1,7 +1,7 @@
-/* Pulling the head off. One hand on the head, the other on the body, and pull. The neck fights: the head lags behind the
-   hand and the neck opens a few millimetres at a time, cracking, until it gives way. Then everything in it comes apart
+/* Pulling the head off. One hand on the head, the other on the body, and pull. The neck gives at once and the head
+   follows the hand freely. Everything in it comes apart
    in its own way: threads and muscle bands tear early and ragged, the windpipe and the vessels stretch and pop, the
-   tendons hold longest. The spine comes with the skull, one vertebra after another catching and crunching loose.
+   tendons hold longest. The spine comes with the skull, one vertebra after another crunching loose.
    Strands, rags and spine are chains of points (position-based) between the two bodies, and they pull back on the head
    while they last. dummy.js does the tearing (tearHead), this draws and moves what comes out. */
 function makeRip(scene, phys, dummy, props, out) {
@@ -177,22 +177,12 @@ function makeRip(scene, phys, dummy, props, out) {
     else {
       const d = h[0].hand.pos.distanceTo(h[1].hand.pos); if (!pair || pair[0] !== h[0] || pair[1] !== h[1]) { pair = [h[0], h[1], d - (S ? S.D : 0)]; uWas = 0; }
       const u = Math.max(0, d - pair[2]), speed = dt > 0 ? (u - uWas) / dt : 0; uWas = u;
-      if (!S) { if (u > .07) begin(); buzz = u * 6; }                       // the neck itself gives with a crack
+      if (!S) { if (u > .03) begin(); }                       // the neck itself gives with a crack
       if (S) {
         pulling = true;
-        if (!S.torn) {
-          // the neck: it barely moves, but every crack opens it a little more. Steady hauling or good yanks both get there
-          const strain = Math.max(0, Math.min(1, (u - .07) / .15)), eq = .016 * strain + .016 * S.dmg;
-          S.give += (eq - S.give) * Math.min(1, dt * 14); S.dmg += dt * Math.pow(strain, 1.4) * .4; if (speed > 1 && strain > .1 && !S.yank) { S.dmg += .1; S.yank = true; } else if (speed < .1) S.yank = false;
-          buzz = .12 + .6 * strain * (.7 + .3 * Math.sin(S.age * 47)); while (S.split < S.holes.length && S.dmg > S.holes[S.split].at) { S.split++; S.kick = 1; out({ kind: 'split', n: S.split, pos: R0.clone().lerp(B0, .5) }); }
-          if (S.dmg >= 1) burst();
-        } else if (S.inside) {   // bone by bone: each one catches until the pull is strong enough, then crunches loose
-          S.wait = Math.max(0, (S.wait || 0) - dt); const step = Math.ceil(S.give / SP + .02) * SP;
-          if (S.wait <= 0 && u - S.give > .05 + .018 * Math.sin(S.tick * 2.7)) { S.goal = step; S.wait = .085; }
-          if (S.goal > S.give) S.give = Math.min(S.goal, S.give + dt * .85); S.give = Math.min(S.give, u); buzz = Math.min(.6, .15 + (u - S.give) * 5);
-        } else { S.give += Math.max(0, u - S.give) * Math.min(1, dt * (S.whole ? 5 : 12)); S.give = Math.min(S.give, u); buzz = 0; }
+        if (!S.torn) burst(); S.give = u;                         // nothing holds it back: the head goes where the hand goes
       }
-      const lag = Math.max(0, u - (S ? S.give : 0)); h[0].slip = (h[0].slip || new V3()).copy(h[0].hand.pos).sub(h[1].hand.pos).normalize().multiplyScalar(lag);
+      h[0].slip = null;
     }
     if (S) {
       S.age = (S.age || 0) + dt; S.kick = Math.max(0, (S.kick || 0) - dt * 5);
