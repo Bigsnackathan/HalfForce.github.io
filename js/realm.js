@@ -14,7 +14,7 @@ function makeRealm(o) {   // o: { scene, camera, rig, renderer, market, bank, du
   function judge(dt) {
     if (!life || life.mk !== o.dummy.mk) life = fresh(); if (!o.started() || level !== 'yard') return; const L = life; if (L.paid) { L.t += dt; const f = S().set.fresh; if (f && L.t > f) o.reset(); return; }
     if (o.dummy.blood >= 1) L.dead = true; if (o.dummy.mode !== 'stand') { L.down += dt; if (L.hurt >= .4 && L.down > 1.1) L.dead = true; }
-    const kind = L.dead ? 'k' : L.down > 1.3 ? 'o' : null; if (!kind) return; L.paid = 1; L.t = 0; B.earn(kind); const t = o.dummy.pieces.find(p => p.name === 'head') || o.dummy.pieces[0]; pop(kind, B.EACH, t ? t.obj.position : o.dummy.HOME); o.snd.coin(kind); o.buzz(.7, 90);
+    const kind = L.dead ? 'k' : L.down > 1.3 ? 'o' : null; if (!kind) return; if (!B.earn(kind)) return; L.paid = 1; L.t = 0; const t = o.dummy.pieces.find(p => p.name === 'head') || o.dummy.pieces[0]; pop(kind, B.EACH, t ? t.obj.position : o.dummy.HOME); o.snd.coin(kind); o.buzz(.7, 90);
   }
 
   /* ---------- floating words ---------- */
@@ -46,7 +46,7 @@ function makeRealm(o) {   // o: { scene, camera, rig, renderer, market, bank, du
     if (s.kind === 'gate') { travel(s.to); return true; }
     if (s.kind === 'crate') {
       if (M.job) return true; const c = ARMS.CRATES[s.i]; if (!B.pay(c.coin, c.cost)) { no(); return true; } const d = ARMS.roll(c), had = !!st.arms[d.id], back = had ? Math.max(5, Math.round(c.cost * .4 / 5) * 5) : 0;
-      if (had) B.S[c.coin] += back; else st.arms[d.id] = 1; B.save();   // (yours from this moment, whatever happens to the page)
+      if (had) B.back(c.coin, back, c.cost); else st.arms[d.id] = 1; B.save();   // (yours from this moment, whatever happens to the page)
       o.snd.lid(); o.buzz(.8, 80); M.open(s.i, d, (k, u) => { if (k === 'tick') o.snd.tick(u); else { o.snd.win(d.tier); o.buzz(1, 200); const z = M.crates[s.i].z; prize = { kind: 'prize', d, back, coin: c.coin, key: Math.random(), t: 0, pos: new V3(-2.95, .9, z).add(M.O), r: .4, top: new V3(-2.62, .53, z).add(M.O) }; } }); return true;
     }
     if (s.kind === 'prize') { st.arm = s.d.id; B.save(); arm(); o.snd.take(); endPrize(); return true; }

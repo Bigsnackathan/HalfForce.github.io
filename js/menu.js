@@ -71,7 +71,7 @@ function makeMenu(o) {   // o: { scene, avatar, renderer, act(what, value), stat
       text('Blades', 52, 456, 26); ARMS.LIST.filter(d => d.tier === 5).forEach((d, i) => { const x = 46 + i * 234, on = S.arm === d.id; btn(x, 476, 226, 206, '', () => o.act('arm', d.id), on, { fill: on ? '#7c1b15' : null }); pic('a', d.id, x + 43, 482, 140); text(d.name, x + 113, 638, 24, on ? '#fbeccb' : '#3a2412', 'center'); text(d.edge ? `cut ${d.cut.toFixed(1)}` : `blow ${d.hit.toFixed(1)}`, x + 113, 664, 17, on ? '#e9c9a0' : '#7a5a30', 'center', 400); });
     } else if (sub === 'give') {
       ['o', 'k'].forEach((k, r) => { const y = 190 + r * 130; B.coin(g, k, 60, y, 96); text(String(S[k]), 176, y + 50, 46); [100, 1000, 10000].forEach((n, i) => btn(380 + i * 200, y + 12, 190, 74, '+' + n, () => o.act('coins', [k, n]), false, { px: 30 })); });
-      btn(60, 470, 440, 90, 'Every weapon', () => o.act('all', 'arms'), false, { px: 30 }); btn(520, 470, 440, 90, 'Every piece of clothing', () => o.act('all', 'wear'), false, { px: 30 }); btn(60, 580, 440, 80, 'Empty my purse', () => o.act('coins', null), false, { px: 25 }); btn(520, 580, 440, 80, 'Make my entrance again', () => o.act('enter'), false, { px: 25 });
+      btn(60, 470, 440, 90, 'Every weapon', () => o.act('all', 'arms'), false, { px: 30 }); btn(520, 470, 440, 90, 'Every piece of clothing', () => o.act('all', 'wear'), false, { px: 30 }); btn(60, 580, 440, 60, 'Empty my purse', () => o.act('coins', null), false, { px: 24 }); btn(520, 580, 440, 60, 'Make my entrance again', () => o.act('enter'), false, { px: 24 }); btn(60, 652, 900, 60, ask ? 'Sure? You will need the code again.' : 'Lock Ali on this device', () => { if (ask) { ask = 0; o.act('lock'); } else { ask = 1; setTimeout(() => { ask = 0; dirty = true; }, 4000); } }, !!ask, { px: 24 });
     } else if (sub === 'foe') {
       [['fresh', 'A fresh one'], ['down', 'Knock him out'], ['launch', 'Launch him'], ['head', 'Off with his head'], ['half', 'Cut him in half'], ['bits', 'To pieces']].forEach(([k, l], i) => btn(60 + (i % 2) * 460, 200 + (i / 2 | 0) * 130, 440, 112, l, () => o.act('foe', k), false, { px: 34 })); text(o.state().level === 'yard' ? 'Close the menu and watch.' : 'He is in the yard.', 512, 640, 24, '#7a5a30', 'center', 400);
     } else {
@@ -85,11 +85,12 @@ function makeMenu(o) {   // o: { scene, avatar, renderer, act(what, value), stat
   const giftables = () => [null].concat(ARSENAL.LIST.map(d => ({ id: d.id, name: d.name, what: 'gun: ' + d.note, pic: d.pistol ? null : 'g' })), ARMS.LIST.filter(d => !d.start).slice().reverse().map(d => ({ id: d.id, name: d.name, what: ARMS.TIERS[d.tier].name.toLowerCase() + ' weapon', pic: 'a' })), WEAR.LIST.map(d => ({ id: d.id, name: d.name, what: 'to wear', pic: 'w' })));
   async function copy() { let ok = false; try { await navigator.clipboard.writeText(link); ok = true; } catch (e) { const t = document.createElement('textarea'); t.value = link; document.body.appendChild(t); t.select(); try { ok = document.execCommand('copy'); } catch (e2) {} t.remove(); } linkSay = ok ? 'Copied. Paste it to someone.' : 'Could not copy it here. Try from the 2D page.'; dirty = true; }
 
+  const HOME = 'bigsnackathan.github.io';
   /* ---------- typing: your name, or the owner's code ---------- */
   function rename() { typing = { kind: 'name', buf: '', say: '' }; hover = -1; dirty = true; }
   function pad() {
     const code = typing.kind === 'code', shown = code ? typing.buf.replace(/[^A-Z0-9]/gi, '').replace(/(.{4})(?=.)/g, '$1-').toUpperCase() : typing.buf; text(code ? 'Owner’s code' : 'New name', 52, 146, 28); rr(240, 114, 470, 64, 8); g.fillStyle = '#fbf2d8'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#8a6a3c'; g.stroke(); if (!shown && !code) text(B.S.name, 260, 148, 34, 'rgba(58,36,18,.3)'); text(shown + '|', 260, 148, code ? 32 : 36);
-    btn(722, 114, 128, 64, typing.busy ? '…' : 'Done', () => done(), true, { px: 28 }); btn(858, 114, 116, 64, 'Cancel', () => { typing = null; }, false, { px: 24 }); text(typing.say || (code ? 'Type the code you were given.' : 'Up to 14 letters.'), 512, 202, 22, typing.say ? '#a3231c' : '#7a5a30', 'center', typing.say ? 700 : 400);
+    btn(722, 114, 128, 64, typing.busy ? '…' : 'Done', () => done(), true, { px: 28 }); btn(858, 114, 116, 64, 'Cancel', () => { typing = null; }, false, { px: 24 }); text(typing.say || (code ? `Only ever type it at ${HOME}` : 'Up to 14 letters.'), 512, 202, 22, typing.say ? '#a3231c' : '#7a5a30', 'center', typing.say ? 700 : 400);
     ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL-', "ZXCVBNM'/*"].forEach((row, r) => [...row].forEach((c, i) => btn(58 + i * 91, 226 + r * 98, 82, 88, c, () => type(c), false, { px: 38 }))); btn(58, 618, 610, 88, 'space', () => type(' '), false, { px: 26 }); btn(676, 618, 292, 88, 'delete', () => type('Backspace'), false, { px: 26 });
   }
   function type(c) {
@@ -98,7 +99,7 @@ function makeMenu(o) {   // o: { scene, avatar, renderer, act(what, value), stat
   }
   function done() {
     const t = typing; if (!t || t.busy) return; dirty = true;
-    if (t.kind === 'code') { t.busy = true; t.say = 'Trying it…'; OWNER.unlock(t.buf).then(r => { t.busy = false; if (r === 'ok') { typing = null; B.S.name = OWNER.NAME; B.save(); o.act('crowned'); } else { t.buf = ''; t.say = r === 'wrong' ? 'That is not the code.' : 'This browser can’t check it: open the https page.'; o.act('no'); } dirty = true; }); return; }
+    if (t.kind === 'code') { t.busy = true; t.say = 'Trying it…'; OWNER.unlock(t.buf).then(r => { t.busy = false; if (r === 'ok') { typing = null; B.S.name = OWNER.NAME; B.save(); o.act('crowned'); } else { t.buf = ''; t.say = r.startsWith('wait') ? `Too many tries. Wait ${r.slice(5)} seconds.` : r === 'framed' ? 'Not inside another page. Open the game itself.' : r === 'wrong' ? 'That is not the code.' : 'This browser can’t check it: open the https page.'; o.act('no'); } dirty = true; }); return; }
     const s = t.buf.trim(); if (!s) { typing = null; return; }
     if (OWNER.isCall(s)) { if (OWNER.has) { typing = null; B.S.name = OWNER.NAME; B.save(); o.act('crowned'); } else typing = { kind: 'code', buf: '', say: '' }; return; }
     if (OWNER.reserved(s)) { t.say = 'That name belongs to someone.'; o.act('no'); return; } B.S.name = s; typing = null; B.save(); o.act('named');

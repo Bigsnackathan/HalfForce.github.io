@@ -49,6 +49,17 @@ and a menu of powers: size, damage, speed, jump, flight, ammo, riches, and thing
 He can also make **gift links**: signed, so nobody else can make one, and each opens once on a device.
 Coins and powers live in the browser, so this guards the name and the gifts, not somebody editing their own copy of the game.
 
+## Fair play (`js/vault.js`)
+The game runs in the player's own browser, so it can be made hard to cheat, not impossible. What is in place:
+- the published page runs one closed file (`game.<hash>.js`), checked against a hash, under a strict content policy;
+  nothing in the game is reachable from the console;
+- the save is encrypted with a key the browser won't export; edited, planted or put-back saves are noticed and undone;
+- the owner's items count only with his signature; coins are masked in memory and balanced; crate rolls use the browser's
+  cryptographic random numbers; rewards stop while the clock runs too fast; wrong owner codes shut the lock for a while.
+
+**Building.** Edit `js/` and `src/page.html`, then `node tools/build.mjs` (needs `terser`). It writes `index.html` and the
+game file: don't edit those by hand. `--dev DIR` makes an open page for testing; never publish that one.
+
 ## Movement (VR)
 Gorilla Tag style, after Another Axiom's open-source GorillaLocomotion (MIT): no sticks. Your hands collide with
 everything; a hand that touches stays put, and pushing or pulling on it moves your body. Let go while moving and you

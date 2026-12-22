@@ -5,14 +5,43 @@ const BANK = (() => {
   const KEY = 'halfforce.save.1', EACH = 5;
   const FRESH = () => ({
     o: 0, k: 0, arms: { longsword: 1 }, arm: 'longsword', carry: 'right', sidearm: true, guns: {}, gun: null, cheat: { size: 1, dmg: 1, speed: 1, jump: 1, moon: false, fly: false, endless: false, rapid: false, slow: false }, wear: {}, on: { hat: null, face: null, neck: null, back: null },
-    name: 'Gambo', fur: 0, cloth: 0, downs: 0, kills: 0,
+    certs: [], name: 'Gambo', fur: 0, cloth: 0, downs: 0, kills: 0,
     set: { vol: 8, blood: 1, slow: true, turn: 0, buzz: true, shade: true, tag: true, fresh: 0 },
   });
-  let S = FRESH(); const subs = [];
-  try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j) S = Object.assign(FRESH(), j, { on: Object.assign(FRESH().on, j.on), set: Object.assign(FRESH().set, j.set), cheat: Object.assign(FRESH().cheat, j.cheat) }); } catch (e) {}
-  let t = 0; const write = () => { t = 0; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
-  const save = () => { if (!t) t = setTimeout(write, 200); for (const f of subs) f(S); };
-  addEventListener('pagehide', () => { if (t) write(); });
+  /* The two purses are kept apart from everything else (vault.js) and balanced against what came in and went out. They
+     can be read as S.o and S.k but only this file can change them. */
+  const purse = { o: VAULT.safe(0), k: VAULT.safe(0) }, books = { o: VAULT.safe(0), k: VAULT.safe(0) };   // (what's in it; what should be)
+  const move = (c, n) => { if (purse[c].get() !== books[c].get()) { GUARD.catch('purse'); const m = Math.min(purse[c].get(), books[c].get()); purse[c].set(m); books[c].set(m); } purse[c].set(purse[c].get() + n); books[c].set(books[c].get() + n); };
+  const dress = o => { const n = { o: +o.o || 0, k: +o.k || 0 }; for (const c of ['o', 'k']) { purse[c].set(n[c]); books[c].set(n[c]); Object.defineProperty(o, c, { enumerable: true, configurable: false, get: () => purse[c].get(), set: v => { if (DEV) { purse[c].set(v); books[c].set(v); } else GUARD.catch('purse'); } }); } return o; };
+  let S = dress(FRESH()); const subs = [], merge = j => dress(Object.assign(FRESH(), j, { on: Object.assign(FRESH().on, j.on), set: Object.assign(FRESH().set, j.set), cheat: Object.assign(FRESH().cheat, j.cheat), certs: Array.isArray(j.certs) ? j.certs.slice(0, 200) : [] }));
+
+  /* ---------- the save: sealed with a key this browser made and won't hand out. Two copies: the last one and the one before ---------- */
+  let key = null, lastB = null, count = 0, plain = false, busy = false, again = false, t = 0, news = null; const MARK = 'halfforce.mark', tx = new TextEncoder(), rx = new TextDecoder();
+  const mark = () => { try { return +localStorage.getItem(MARK) || 0; } catch (e) { return 0; } };
+  async function seal(o) { const iv = VAULT.bytes(12); return { iv, d: await VAULT.sub.encrypt({ name: 'AES-GCM', iv, additionalData: tx.encode(KEY) }, key, tx.encode(JSON.stringify(o))) }; }
+  async function unseal(b) { return JSON.parse(rx.decode(await VAULT.sub.decrypt({ name: 'AES-GCM', iv: b.iv, additionalData: tx.encode(KEY) }, key, b.d))); }
+  async function write() {
+    t = 0; if (plain) { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} return; } if (!key) return; if (busy) { again = true; return; } busy = true;
+    try { count = Math.max(count, mark()) + 1; const n = count, b = await seal({ n, s: S }); await VAULT.puts(lastB ? { save: b, save0: lastB } : { save: b }); lastB = b; try { localStorage.setItem(MARK, n); } catch (e) {} } catch (e) { console.warn('save', e); }
+    busy = false; if (again) { again = false; write(); }
+  }
+  const save = () => { if (!t) t = setTimeout(write, 15); for (const f of subs) f(S); }, hurry = () => { if (t) { clearTimeout(t); write(); } };
+  addEventListener('pagehide', hurry); addEventListener('visibilitychange', () => { if (document.hidden) hurry(); });
+  async function load() {   // before the game starts
+    let old = null; try { old = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+    try {
+      if (!VAULT.sub) throw 0; key = await VAULT.get('seal') || null;
+      if (key) {
+        const a = await VAULT.get('save'), b = await VAULT.get('save0'); let r = null; try { if (a) r = await unseal(a); } catch (e) {} if (r) { if (r.n < mark()) { r.s.o = r.s.k = 0; news = 'old'; } } else if (a || b) { news = 'broken'; try { if (b) r = await unseal(b); } catch (e) {} }
+        if (r) { count = r.n; S = merge(r.s); lastB = news === 'broken' ? b : a; } if (old) localStorage.removeItem(KEY);
+      } else {   // the first time here since saves were sealed: bring the old one in
+        key = await VAULT.sub.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); await VAULT.put('seal', key); if (old) { old.o = Math.min(5000, +old.o || 0); old.k = Math.min(5000, +old.k || 0); S = merge(old); } await write(); if (old && await VAULT.get('save')) localStorage.removeItem(KEY);
+      }
+    } catch (e) { key = null; plain = true; if (old) S = merge(old); }   // (a browser that won't keep keys: the save is left open)
+    await honest(); for (const f of subs) f(S);
+  }
+  /* The owner's things count only with his signature on them: a certificate, which is the gift they came in. */
+  async function honest() { if (OWNER.has) return; const ok = new Set(), good = []; for (const c of S.certs) { const p = await OWNER.open(c); if (p) { good.push(c); if (p.i) ok.add(p.i); } } S.certs = good; let bad = 0; for (const id in S.guns) if (!ok.has(id)) { delete S.guns[id]; bad++; } for (const d of ARMS.LIST) if (d.tier === 5 && S.arms[d.id] && !ok.has(d.id)) { delete S.arms[d.id]; bad++; } if (!S.arms[S.arm]) S.arm = 'longsword'; if (S.gun && !S.guns[S.gun]) S.gun = null; if (bad) { news = news || 'unsigned'; save(); } }
 
   // the coins, drawn on a 100 x 100 field
   function coin(g, kind, x, y, s) {
@@ -34,9 +63,15 @@ const BANK = (() => {
     }
     g.restore();
   }
+  let lastWin = -1e9;
   const icons = {}; function icon(kind) { if (!icons[kind]) { const c = document.createElement('canvas'); c.width = c.height = 128; coin(c.getContext('2d'), kind, 0, 0, 128); icons[kind] = c; } return icons[kind]; }
   return { get S() { return S; }, EACH, save, on: f => subs.push(f), coin, icon,
-    earn(kind) { S[kind] += EACH; if (kind === 'k') S.kills++; else S.downs++; save(); },
-    pay(kind, n) { if (S[kind] < n) return false; S[kind] -= n; save(); return true; },
-    give(kind, n) { S[kind] += n; save(); }, wipe() { S = FRESH(); save(); } };
+    load, honest, get news() { const n = news; news = null; return n; }, get sealed() { return !plain; },
+    // a win. Not more than one in half a second, and not while the clock is being hurried. False: not paid
+    earn(kind) { const n = VAULT.now(); if ((!DEV && GUARD.paused) || (kind !== 'o' && kind !== 'k') || (!DEV && n - lastWin < 500)) return false; lastWin = n; move(kind, EACH); if (kind === 'k') S.kills++; else S.downs++; save(); return true; },
+    pay(kind, n) { if (!(n > 0) || S[kind] < n) return false; move(kind, -n); save(); return true; },
+    back(kind, n, cost) { move(kind, Math.max(0, Math.min(n, cost))); save(); },   // part of a price returned
+    give(kind, n) { if (!OWNER.on) return; move(kind, Math.max(-S[kind], n)); save(); },   // the owner, to himself
+    async gift(p, cert) { const q = await OWNER.open(cert); if (!q || q.n !== p.n) return false; for (const c of ['o', 'k']) if (q[c] > 0) move(c, Math.min(1e6, q[c] | 0)); S.certs.push(cert); save(); return true; },
+    wipe() { const c = S.certs; S = dress(FRESH()); S.certs = c; save(); } };
 })();

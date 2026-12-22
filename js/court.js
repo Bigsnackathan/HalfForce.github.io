@@ -35,8 +35,9 @@ function makeCourt(o) {   // o: { scene, camera, avatar, renderer, snd, eye(), v
 
   /* ---------- gifts ---------- */
   const things = p => { const L = []; if (p.o) L.push(`${p.o} silver`); if (p.k) L.push(`${p.k} red`); const d = p.i && (ARMS.by[p.i] || ARSENAL.by[p.i] || WEAR.by[p.i]); if (d) L.push(d.name); return L; };
-  function open(p) {   // a signed gift: put it in your pockets. False if this one has been opened here before
-    if (OWNER.seen(p.n)) { say('Already opened', 'this gift works once', false, 3.5); return false; } const S = BANK.S; if (p.o > 0) S.o += p.o | 0; if (p.k > 0) S.k += p.k | 0; hand(p.i); BANK.save(); say('A gift from Ali', things(p).join('  ·  ') || 'his regards', true, 6); o.snd.win(4); return true;
+  async function open(p) {   // a signed gift: put it in your pockets. False if this one has been opened here before
+    if (OWNER.seen(p.n)) { const S = BANK.S; if (p.i && !S.certs.includes(p.cert)) { S.certs.push(p.cert); hand(p.i); BANK.save(); } say('Already opened', 'this gift works once', false, 3.5); return false; }
+    if (!await BANK.gift(p, p.cert)) return false; hand(p.i); BANK.save(); say('A gift from Ali', things(p).join('  ·  ') || 'his regards', true, 6); o.snd.win(4); return true;
   }
   function hand(id) { const S = BANK.S; if (!id) return; if (ARMS.by[id]) S.arms[id] = 1; else if (ARSENAL.by[id]) S.guns[id] = 1; else if (WEAR.by[id]) S.wear[id] = 1; }
 

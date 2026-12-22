@@ -1,7 +1,7 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.18.0';
-  const TEST = location.search.includes('test');
+  const VERSION = '0.19.0';
+  const TEST = DEV && location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
 
@@ -183,7 +183,7 @@
       if (i === 0) { const y = !!(c.gp.buttons[5] && c.gp.buttons[5].pressed); if (y && !yWas && gun.holds(0) !== 'main') { dummy.setView(dummy.view + 1); buzz(c, .3, 30); } yWas = y; }
     });
     { const b = L && L.gp.buttons, on = !!(b && ((b[12] && b[12].pressed) || (b[3] && b[3].pressed))); if (on && !menuWas) menu.toggle(); menuWas = on; }   // the menu button (or the left stick pressed in)
-    handVR = C2.map((c, i) => { if (!c) { pressWas[i] = false; return null; } const g = c.gp.buttons[1] ? c.gp.buttons[1].value : 0, t = c.gp.buttons[0] ? c.gp.buttons[0].value : 0, on = g > .6 || t > .6, press = on && !pressWas[i]; pressWas[i] = on; const w = c.grip.getWorldQuaternion(new THREE.Quaternion()); return { pos: palms[i], press, trig: t, dir: new V3(0, 0, -1).applyQuaternion(c.aim && c.aim.visible && !window.__hfForceVR ? c.aim.getWorldQuaternion(new THREE.Quaternion()) : w.multiply(fixQ[i])) }; });
+    handVR = C2.map((c, i) => { if (!c) { pressWas[i] = false; return null; } const g = c.gp.buttons[1] ? c.gp.buttons[1].value : 0, t = c.gp.buttons[0] ? c.gp.buttons[0].value : 0, on = g > .6 || t > .6, press = on && !pressWas[i]; pressWas[i] = on; const w = c.grip.getWorldQuaternion(new THREE.Quaternion()); return { pos: palms[i], press, trig: t, dir: new V3(0, 0, -1).applyQuaternion(c.aim && c.aim.visible && !(DEV && window.__hfForceVR) ? c.aim.getWorldQuaternion(new THREE.Quaternion()) : w.multiply(fixQ[i])) }; });
     const carrying = [0, 1].map(i => !!props.held[i]), onGun = [0, 1].map(i => gun.holds(i)), gutting = [0, 1].map(i => !!rip.gutHeld(i)), holding = [0, 1].map(i => carrying[i] || gutting[i] || !!onGun[i] || sword.S.hands.some(h => h.i === i));
     /* your height: the game maps your real standing eye height (learned as you play) to EYE_VR above the ground, so
        the ground is a slight bend away (as in Gorilla Tag) whether you're tall, short or sitting; crouch and your view
@@ -320,7 +320,7 @@
   for (const [y, r] of [[-.12, .16], [.1, .16]]) bodyBody.addShape(new CANNON.Sphere(r), new CANNON.Vec3(0, y, 0)); bodyBody.position.set(0, -50, 0); phys.W.addBody(bodyBody);
   const gun = makeGun(scene, phys, world, dummy, props, avatar, ev => gunEvent(ev));
   // procedural effects: impacts, droplets, marks on the yard, the bodies and the sword (js/fx/)
-  const fx = makeFX({ scene, renderer, world, phys, dummy, sword, avatar, gait, desktop: () => !(renderer.xr.isPresenting || window.__hfForceVR) });
+  const fx = makeFX({ scene, renderer, world, phys, dummy, sword, avatar, gait, desktop: () => !(renderer.xr.isPresenting || (DEV && window.__hfForceVR)) });
   renderer.xr.addEventListener('sessionstart', () => fx.setQuality('vr'));
   renderer.xr.addEventListener('sessionend', () => fx.setQuality('desktop'));
   function setHandBody(b, p, dt) {
@@ -337,7 +337,7 @@
     win(t) { const c = [[392, 494], [392, 494, 587], [440, 554, 659, 880], [440, 554, 659, 880, 1109], [523, 659, 784, 1047, 1319, 1568]][t]; c.forEach((f, i) => note(f, .5 + t * .12, .13, 'triangle', .02, i * .085)); if (t > 2) thudFX(1.1); }, take() { contactFX({ mat: 'cloth', speed: 2.5 }, null); metalFX(.3, 1300, .06); }, door() { contactFX({ mat: 'wood', speed: 4 }, null); thudFX(.7); },
   };
   function note(f, len, vol, type, att, delay) { const a = actx; if (!a) return; const t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain(); o.type = type || 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + (att || .01)); g.gain.exponentialRampToValueAtTime(.0005, t + len); o.connect(g).connect(a.out); o.start(t); o.stop(t + len + .02); }
-  const inVR = () => renderer.xr.isPresenting || !!window.__hfForceVR, wardrobe = WEAR.wardrobe(scene, avatar);
+  const inVR = () => renderer.xr.isPresenting || !!(DEV && window.__hfForceVR), wardrobe = WEAR.wardrobe(scene, avatar);
   function setting(k, v) { const s = BANK.S.set; if (k) { s[k] = v; BANK.save(); } if (actx) actx.out.gain.value = Math.pow(s.vol / 8, 1.6); fx.ps.amount = s.blood; if (sun.castShadow !== s.shade) { sun.castShadow = s.shade; renderer.shadowMap.needsUpdate = true; } }
   const menu = makeMenu({ scene, avatar, renderer, state: () => ({ vr: inVR(), eye: inVR() ? eye : camera.position, level: realm.level }), act(what, v) {
     const S = BANK.S; if (what === 'tick') { metalFX(.12, 2600, .015); return; } if (what === 'tap') { buzz(bySide('left'), .5, 30); buzz(bySide('right'), .5, 30); return; }
@@ -347,8 +347,9 @@
     if (what === 'gun') { if (v && !S.guns[v]) return; S.gun = v; if (v) S.sidearm = true; BANK.save(); sidearm(); sound.take(); return; }
     if (OWNER.on) {   // (nothing below answers to anyone else)
       if (what === 'cheat') { if (v) S.cheat[v[0]] = v[1]; else Object.assign(S.cheat, { size: 1, dmg: 1, speed: 1, jump: 1, moon: false, fly: false, endless: false, rapid: false, slow: false }); BANK.save(); court.apply(); sound.take(); return; }
-      if (what === 'coins') { if (v) BANK.give(v[0], v[1]); else { S.o = S.k = 0; BANK.save(); } sound.coin(v ? v[0] : 'o'); return; }
+      if (what === 'coins') { if (v) BANK.give(v[0], v[1]); else { BANK.give('o', -S.o); BANK.give('k', -S.k); } sound.coin(v ? v[0] : 'o'); return; }
       if (what === 'all') { for (const d of v === 'arms' ? ARMS.LIST : WEAR.LIST) S[v][d.id] = 1; if (v === 'arms') for (const d of ARSENAL.LIST) S.guns[d.id] = 1; BANK.save(); sound.win(4); return; }
+      if (what === 'lock') { OWNER.forget().then(async () => { S.name = 'Gambo'; court.apply(); await BANK.honest(); BANK.save(); realm.arm(); sidearm(); menu.page('set'); court.say('Locked', 'the code is needed again here', false, 4); }); return; }
       if (what === 'enter') { menu.set(false); court.enter(); return; } if (what === 'foe') { foe(v); return; }
     }
     if (what === 'arm' || what === 'carry') { S[what] = v; BANK.save(); gunJob = null; realm.arm(); sound.take(); } else if (what === 'sidearm') { S.sidearm = v; BANK.save(); sidearm(); }
@@ -370,7 +371,9 @@
   // who's playing: the owner's key may already be here; and a gift may have come with the address
   let waiting = null; const opened = async () => { const p = await OWNER.read(location.hash); if (location.hash.startsWith('#gift')) history.replaceState(null, '', location.pathname + location.search); if (!p) return; if (started) court.open(p); else waiting = p; };
   OWNER.ready.then(() => { if (BANK.S.name === OWNER.NAME && !OWNER.has) { BANK.S.name = 'Gambo'; BANK.save(); } if (OWNER.has) court.crownHim(); court.apply(); sidearm(); realm.arm(); }); opened(); addEventListener('hashchange', opened);
-  const arrive = () => { if (OWNER.on) setTimeout(() => court.enter(), 350); if (waiting) { const p = waiting; waiting = null; setTimeout(() => court.open(p), OWNER.on ? 5200 : 900); } };
+  GUARD.on(what => { court.apply(); if (what === 'clock') court.say('Too fast', 'no coins while the clock is being hurried', false, 5); });
+  const TOLD = { old: ['An old save', 'the coins in it have been spent already'], broken: ['Save repaired', 'it had been changed: the last good one is back'], unsigned: ['Not his to give', 'items without Ali’s seal were taken out'] };
+  const arrive = () => { const n = TOLD[BANK.news]; if (n) setTimeout(() => court.say(n[0], n[1], false, 5), 700); if (OWNER.on) setTimeout(() => court.enter(), 350); if (waiting) { const p = waiting; waiting = null; setTimeout(() => court.open(p), OWNER.on ? 5200 : 900); } };
   // the purses, and a way into the menu without a keyboard
   const purse = $('purse'), pn = {}; for (const k of ['o', 'k']) { const c = BANK.icon(k); purse.appendChild(c); pn[k] = purse.appendChild(document.createElement('b')); } const fill = S => { pn.o.textContent = S.o; pn.k.textContent = S.k; }; fill(BANK.S); BANK.on(fill); $('burger').onclick = e => { e.stopPropagation(); menu.toggle(); };
   /* Desktop, empty-handed: left click punches, one fist then the other. */
@@ -539,8 +542,8 @@
     } catch (e) { console.warn('warm-up', e); }
     dummy.reset(); dummy.events.length = 0; rip.clear(); fx.cleanBodies(); fx.ps.clear(); fx.env.clear(); slow = 0;
   }
-  if (map.ready && !window.__hfNoWarm) map.ready = map.ready.then(() => new Promise(r => setTimeout(() => { warmUp(); r(); }, 0)));
-  (map.ready || Promise.resolve()).then(() => { playBtn.disabled = false; playBtn.textContent = 'TRAINING'; window.__hfReady = true; });
+  if (map.ready && !(DEV && window.__hfNoWarm)) map.ready = map.ready.then(() => new Promise(r => setTimeout(() => { warmUp(); r(); }, 0)));
+  (map.ready || Promise.resolve()).then(() => { playBtn.disabled = false; playBtn.textContent = 'TRAINING'; if (DEV) window.__hfReady = true; });
   $('play').onclick = () => { start(); $('purse').classList.remove('gone'); $('burger').classList.remove('gone'); audio(); arrive(); if (!('ontouchstart' in window) && el.requestPointerLock) el.requestPointerLock(); };
   const vrBtn = $('vr');
   if (navigator.xr && navigator.xr.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (ok) vrBtn.classList.remove('gone'); }).catch(() => {});
@@ -574,7 +577,7 @@
   /* ---------- loop ---------- */
   let last = performance.now(), scoped = false;
   function frame(dt) {
-    const vr = renderer.xr.isPresenting || !!window.__hfForceVR;   // (the flag lets the test harness drive the VR path)
+    const vr = renderer.xr.isPresenting || !!(DEV && window.__hfForceVR);   // (the flag lets the test harness drive the VR path)
     fitRig(vr ? POW.size : 1, vr);
     if (vr) moveVR(dt);
     else {
@@ -613,7 +616,7 @@
       }
     }
     { const s = !vr && zoomed && gun.long && gun.kind.zoom && gunADS > .7 && gun.S.where === 'hand'; if (s !== scoped) { scoped = s; $('scope').classList.toggle('gone', !s); avatar.root.visible = !s; } if (s) gun.obj.visible = false; }   // (the eye at the scope sees only through it)
-    sword.update(dt, avatar.torsoPos, avatar.torsoQuat, dummy); wardrobe.update(dt); court.update(dt);
+    sword.update(dt, avatar.torsoPos, avatar.torsoQuat, dummy); wardrobe.update(dt); court.update(dt); GUARD.update();
     menuOn = menu.update(dt, vr ? handVR[1] : null); realm.update(dt, vr ? eye : camera.position, vr ? handVR.map((h, i) => h && !(i && menuOn) ? h : null) : null, menu.open && !vr);
     // the bell: a hand or the blade touching it stands the dummy up again
     const near = p => p && p.distanceTo(BELL) < .13;
@@ -673,14 +676,14 @@
   }
   if (!TEST) renderer.setAnimationLoop(now => {
     const dt = Math.min(.05, (now - last) / 1000); last = now;
-    const P0 = window.__prof ? performance.now() : 0;
+    const P0 = DEV && window.__prof ? performance.now() : 0;
     frame(dt);
     if (P0) { const P1 = performance.now(); renderer.render(scene, camera); window.__prof.push([P1 - P0, performance.now() - P1, renderer.info.render.calls, renderer.info.render.triangles]); }
     else renderer.render(scene, camera);
   });
 
   // test hooks
-  window.__hf = { gun, gunToggle, set gunTrig(v) { gunTrig = v; }, set gunAds(v) { gunAds = v; }, get gunJob() { return gunJob; }, props, rip, ripStart, bellPost, handBodies, bodyBody,
+  if (DEV) window.__hf = { gun, gunToggle, set gunTrig(v) { gunTrig = v; }, set gunAds(v) { gunAds = v; }, get gunJob() { return gunJob; }, props, rip, ripStart, bellPost, handBodies, bodyBody,
     VERSION, fx, scene, camera, renderer, world, map, P, rig, keys, frame, start, ctrl, moveVR, ape, avatar, phys, sword, dummy, gait, ring, swing: () => { swingT = 0; }, get swordTargets() { return swordTargets; }, setThird, court, market, realm, menu, wardrobe, handVR: () => handVR, setting,
     render: () => renderer.render(scene, camera),
     advance: s => { for (let t = 0; t < s; t += 1 / 60) frame(1 / 60); },

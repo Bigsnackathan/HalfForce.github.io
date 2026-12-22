@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--POLICY-->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#16120e">
+<title>HALF FORCE</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 fill=%22%2316120e%22/%3E%3Cpath d=%22M30 6h4v38h8v4h-8v10h-4V48h-8v-4h8z%22 fill=%22%23e9dfc9%22/%3E%3Cpath d=%22M30 6h4v14h-4z%22 fill=%22%23b3261e%22/%3E%3C/svg%3E">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #16120e; font-family: Georgia, 'Times New Roman', serif; color: #efe6d4; }
+  canvas { display: block; touch-action: none; }
+  .gone { display: none !important; }
+  #title { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    background: radial-gradient(ellipse at center, rgba(20,15,10,.35), rgba(12,9,6,.85)); }
+  #title h1 { margin: 0; font-size: clamp(44px, 9vw, 96px); letter-spacing: .14em; font-weight: 700; color: #f1e7d2; text-shadow: 0 3px 0 #5b1a14, 0 8px 30px rgba(0,0,0,.6); }
+  #title h1 span { color: #b3261e; }
+  #title p { margin: 0 0 8px; opacity: .75; font-style: italic; text-align: center; padding: 0 20px; }
+  .btns { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+  button { font: 700 18px Georgia, serif; letter-spacing: .12em; padding: 14px 30px; border: 2px solid #b3261e; background: #2a1d14; color: #f1e7d2; cursor: pointer; border-radius: 3px; }
+  button:hover { background: #3a2619; }
+  #vr { background: #b3261e; }
+  #keys { margin-top: 10px; font: 13px/1.7 ui-monospace, monospace; opacity: .6; text-align: center; }
+  #hud { position: fixed; left: 14px; bottom: 12px; font: 12px ui-monospace, monospace; opacity: .7; pointer-events: none; text-shadow: 0 1px 2px #000; }
+  #menu { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(96vw, 121vh, 1024px); cursor: pointer; border-radius: 6px; box-shadow: 0 20px 80px rgba(0,0,0,.7); z-index: 5; }
+  #purse { position: fixed; right: 14px; top: 12px; display: flex; align-items: center; gap: 8px; font: 700 26px Georgia, serif; pointer-events: none; text-shadow: 0 2px 4px #000; } #purse canvas { width: 38px; height: 38px; } #purse b { margin-right: 10px; }
+  #burger { position: fixed; left: 12px; top: 12px; padding: 6px 13px; font-size: 22px; z-index: 6; }
+  #scope { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at center, transparent 0 41vmin, #000 41.6vmin); } #scope:before, #scope:after { content: ''; position: absolute; background: #1a0826; } #scope:before { left: calc(50% - 41vmin); width: 82vmin; top: calc(50% - .5px); height: 1px; } #scope:after { top: calc(50% - 41vmin); height: 82vmin; left: calc(50% - .5px); width: 1px; } #scope i { position: absolute; left: calc(50% - 4px); top: calc(50% - 4px); width: 6px; height: 6px; border: 1px solid #b06cff; border-radius: 50%; }
+  #ver { position: fixed; right: 12px; bottom: 10px; font: 11px ui-monospace, monospace; opacity: .5; }
+</style>
+</head>
+<body>
+<div id="title">
+  <h1>HALF <span>FORCE</span></h1>
+  <p>The Yard — a walled fighting yard. Walk it, climb to the gallery, get the measure of the pit.</p>
+  <div class="btns"><button id="play" disabled>LOADING…</button><button id="vr" class="gone">ENTER VR</button></div>
+  <div id="keys">WASD move · mouse look · shift run · space jump · V third person<br>F draw / sheathe the sword · click swing (empty hands: punch) · M menu · E shove, or use a gate or a counter · G pick up / throw · hold T to pull off what you look at (head, arm, chest: down the middle, belly: at the waist) · R reset the dummy (or ring the bell) · N anatomy view<br>Q draw / holster the pistol · click fire · right click aim · R reload · C rack the slide<br>VR: push off the ground and walls with your hands · right stick snap turn<br>squeeze grip on anything loose to pick it up, swing and let go to throw it · grab two parts of the dummy and pull: head, arms, its two sides, or top from bottom<br>reach over your right shoulder and squeeze grip to draw · second hand on the grip · let go at the shoulder to sheathe · pistol on your right hip, magazines on your left: trigger fires · A drops the magazine · push a new one up into the grip · grab the slide and rack it · B lets the slide go<br>menu button, or tap the watch on your left wrist: arms, clothes, colours, settings, the market · X resets the dummy · Y anatomy view<br>Phone: left thumb moves · right thumb looks · tap to jump</div>
+</div>
+<div id="scope" class="gone"><i></i></div><div id="purse" class="gone"></div><button id="burger" class="gone" aria-label="Menu">☰</button>
+<div id="hud" class="gone">THE YARD</div>
+<div id="ver"></div>
+<!--SCRIPTS-->
+</body>
+</html>

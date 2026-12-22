@@ -59,7 +59,7 @@ const MONKEY = (() => {
   let DATA = null, loading = null;
   const TRIM_UV = [.0357, .25];        // plain trim (cords, laces, the armband) is drawn with the linen, sampled at one spot
   function load(url) {
-    return loading || (loading = fetch(url || 'models/monkey.bin').then(r => { if (!r.ok) throw new Error('monkey.bin ' + r.status); return r.arrayBuffer(); }).then(buf => {
+    return loading || (loading = fetch(url || 'models/monkey.bin').then(r => { if (!r.ok) throw new Error('monkey.bin ' + r.status); return r.arrayBuffer(); }).then(async buf => { if (SUMS.monkey && VAULT.sub) { const h = [...new Uint8Array(await VAULT.sub.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join(''); if (h !== SUMS.monkey) throw new Error('monkey.bin has been changed'); } return buf; }).then(buf => {
       const u32 = new Uint32Array(buf, 0, 2), info = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, u32[1]))), base = 8 + u32[1];
       DATA = {};
       for (const m of info.meshes) {

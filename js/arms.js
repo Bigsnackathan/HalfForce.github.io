@@ -89,6 +89,6 @@ const ARMS = (() => {
     { id: 'knight', name: "Knight's Chest", coin: 'k', cost: 20, odds: [0, 26, 52, 19, 3] },
     { id: 'royal', name: 'Royal Reliquary', coin: 'k', cost: 50, odds: [0, 0, 42, 40, 18] },
   ];
-  function roll(crate) { let x = Math.random() * 100, t = 0; while (t < 4 && (x -= crate.odds[t]) >= 0) t++; while (!crate.odds[t]) t--; const L = LIST.filter(d => d.tier === t && !d.start); return L[(Math.random() * L.length) | 0]; }
+  function roll(crate) { let x = VAULT.fair() * 100, t = 0; while (t < 4 && (x -= crate.odds[t]) >= 0) t++; while (!crate.odds[t]) t--; const L = LIST.filter(d => d.tier === t && !d.start); return L[(VAULT.fair() * L.length) | 0]; }
   return { LIST, by, TIERS, CRATES, init, model, roll, get T() { return T; } };
 })();
