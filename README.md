@@ -90,5 +90,5 @@ sword, scabbard, bell post, barrels, stones and props.
 
 **Pulling it apart** (`js/rip.js`). Take hold of two parts of the dummy and pull (on desktop, hold T at what you're looking
 at): the head comes off with its spine, an arm pops out of its shoulder, a forearm off at the elbow, a hand at the wrist,
-and the body splits down the middle, ribs first, guts strung between the halves. Muscle, tendon, vessels, nerves, fat and
+and the body splits down the middle, ribs first, or in two at the waist if you pull lengthwise, guts strung between. Muscle, tendon, vessels, nerves, fat and
 cloth each stretch and break in their own way. Every part that comes off can still be cut, held and thrown.

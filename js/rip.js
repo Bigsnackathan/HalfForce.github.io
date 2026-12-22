@@ -1,5 +1,5 @@
 /* Pulling the dummy apart by hand. Take hold of two parts of it and pull: the head off the body, an arm out of its
-   shoulder, a forearm off at the elbow, a hand off at the wrist, or the body itself down the middle. Whatever joins them
+   shoulder, a forearm off at the elbow, a hand off at the wrist, or the body itself, down the middle or in two at the waist, by which way you pull. Whatever joins them
    gives at once and follows the hands freely, and everything in it comes apart in its own way: threads and cloth part
    first, muscle bands draw out like cheese and tear ragged, vessels stretch and pop, tendons and nerves hold longest.
    The spine comes with the skull, bone by bone; an arm's bone pops out of its socket; the split body unzips from the
@@ -8,7 +8,7 @@
    points (position-based) between the two bodies. dummy.js does the cutting (tear), this draws and moves what comes out. */
 function makeRip(scene, phys, dummy, props, out) {
   const V3 = THREE.Vector3, Q = THREE.Quaternion, rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[(Math.random() * a.length) | 0];
-  const SIDES = 8, VERT = 13, SP = .034, LEN = VERT * SP;
+  const SIDES = 8, SP = .034;
   // muscle fibre, running along every strand
   const fibre = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const x = c.getContext('2d'); x.fillStyle = '#b8b8b8'; x.fillRect(0, 0, 64, 256);
     for (let i = 0; i < 260; i++) { const g = 90 + Math.random() * 165 | 0; x.strokeStyle = `rgba(${g},${g},${g},.4)`; x.lineWidth = .5 + Math.random() * 2; x.beginPath(); let u = Math.random() * 64; const v = Math.random() * 256, l = 40 + Math.random() * 180; x.moveTo(u, v); for (let k = 1; k < 5; k++) { u += (Math.random() - .5) * 5; x.lineTo(u, v + l * k / 4); } x.stroke(); }
@@ -34,7 +34,15 @@ function makeRip(scene, phys, dummy, props, out) {
       { n: 2, c: [[.68, .58, .36]], r: [.0018, .0024], flat: 1, at: [.3, .6], brk: [.32, .46], snap: 'tendon' },
       { n: 16, c: FINE, r: [.0009, .002], flat: 1, at: [.1, 1], brk: [.03, .28] },
       { n: 9, c: CLOTH, r: [.0009, .0018], flat: 1, at: [1.25, 1.5], brk: [.02, .1], cloth: true }] },
-    body: { size: 1.35, N: 11, rags: 0, kinds: [
+    waist: { size: 1.35, N: 11, rags: 9, spine: true, verts: 8, big: 1.25, faces: true, kinds: [
+      { n: 24, c: RED, r: [.011, .0185], flat: .45, from: 'muscle', brk: [.09, .33], snap: 'tear' },
+      { n: 8, c: PALE, r: [.003, .005], flat: .5, from: 'muscle', brk: [.2, .46], snap: 'tendon' },
+      { n: 9, c: [[.68, .4, .14], [.6, .32, .1]], r: [.0045, .009], flat: .7, from: 'skin', brk: [.06, .22], snap: 'tear' },
+      { n: 10, c: [[.6, .24, .2], [.55, .2, .17], [.64, .3, .24]], r: [.0105, .0148], flat: .9, from: 'organs', brk: [.52, .92], snap: 'gut', gut: true },
+      { n: 4, c: [ART[0], VEIN[0]], r: [.005, .008], flat: 1, from: 'organs', brk: [.24, .42], snap: 'vessel' },
+      { n: 26, c: FINE, r: [.0009, .0024], flat: 1, from: 'muscle', brk: [.04, .4] },
+      { n: 14, c: CLOTH, r: [.001, .002], flat: 1, from: 'gambeson', brk: [.02, .14], cloth: true }] },
+    body: { size: 1.35, N: 11, rags: 0, faces: true, kinds: [
       { n: 26, c: RED, r: [.010, .0175], flat: .45, from: 'muscle', brk: [.07, .36], snap: 'tear' },
       { n: 9, c: PALE, r: [.003, .0048], flat: .5, from: 'muscle', brk: [.14, .44], snap: 'tendon' },
       { n: 9, c: [[.68, .4, .14], [.6, .32, .1]], r: [.004, .0085], flat: .7, from: 'skin', brk: [.05, .24], snap: 'tear' },
@@ -43,6 +51,7 @@ function makeRip(scene, phys, dummy, props, out) {
       { n: 30, c: FINE, r: [.0009, .0024], flat: 1, from: 'muscle', brk: [.04, .4] },
       { n: 12, c: CLOTH, r: [.001, .002], flat: 1, from: 'gambeson', brk: [.02, .16], cloth: true }] },
   };
+  TYPES.waistBare = Object.assign({}, TYPES.waist, { spine: false, rags: 0 });   // (its spine went with the head)
   // one vertebra: the round body in front, the arch and its spines behind, meat clinging in the hollows
   function vertebra() {
     const parts = [], bone = [.6, .4, .27], meat = [.27, .014, .012], disc = [.5, .27, .22], K = KIT;
@@ -73,7 +82,7 @@ function makeRip(scene, phys, dummy, props, out) {
 
   /* ---------- one tear ---------- */
   function makeTear(type) {
-    const Y = TYPES[type], N = Y.N, KIND = Y.kinds, RAGS = Y.rags, ROPES = KIND.reduce((n, k) => n + k.n, 0), TUBES = ROPES + RAGS + (Y.spine ? 2 : 0), ROW = Y.spine ? Math.max(N, VERT + 1) : N;
+    const Y = TYPES[type], N = Y.N, KIND = Y.kinds, RAGS = Y.rags, ROPES = KIND.reduce((n, k) => n + k.n, 0), TUBES = ROPES + RAGS + (Y.spine ? 2 : 0), VERT = Y.verts || 13, LEN = VERT * SP, ROW = Y.spine ? Math.max(N, VERT + 1) : N, body = type === 'body', big = Y.big || 1;
     const g = new THREE.Group(); g.visible = false; scene.add(g);
     const nv = TUBES * ROW * SIDES, P = new Float32Array(nv * 3), NR = new Float32Array(nv * 3), COL = new Float32Array(nv * 3), UVS = new Float32Array(nv * 2), idx = [];
     for (let t = 0; t < TUBES; t++) for (let i = 0; i < ROW - 1; i++) for (let k = 0; k < SIDES; k++) { const a = (t * ROW + i) * SIDES + k, b = (t * ROW + i) * SIDES + (k + 1) % SIDES; idx.push(a, b, b + SIDES, a, b + SIDES, a + SIDES); }
@@ -100,35 +109,35 @@ function makeRip(scene, phys, dummy, props, out) {
     // T: { base, mob, c (base frame), rx, rz, spineZ, k (scale), faces (body) }; +y in the base's frame points to the mob, or +x for the body
     function begin(T) {
       hidden.clear(); geo.index.array.set(idx); geo.index.needsUpdate = true; g.visible = true;
-      S = Object.assign(T, { ropes: [], rags: [], e: .004, inside: true, torn: true, t: 0, tick: 0, drip: 0, D: 0 }); const c = S.c, k0 = S.k || 1, side = type === 'body';
+      S = Object.assign(T, { ropes: [], rags: [], e: .004, inside: true, torn: true, t: 0, tick: 0, drip: 0, D: 0 }); const c = S.c, k0 = S.k || 1, side = !!Y.faces;
       const toMob = l => at(l, S.base.obj, new V3()).sub(S.mob.obj.position).applyQuaternion(S.mob.obj.quaternion.clone().invert());
       let t = 0; for (const K of KIND) for (let i = 0; i < K.n; i++, t++) {
         const sd = i % 2 ? 1 : -1, an = (i + rnd(-.3, .3)) / K.n * Math.PI * 2 + (K.snap ? .4 : rnd(0, 6)), k = K.at ? rnd(K.at[0], K.at[1]) : 0; let a, b, brk = rnd(K.brk[0], K.brk[1]) * (side ? 1 : .5 + .5 * k0);
         if (side) {   // on the faces where the two halves met; it unzips from the top
-          const F = S.faces[K.from] || S.faces.muscle; let q = pick(F); for (let n = 0; n < 8 && K.low && q.y > -.05; n++) q = pick(F); a = q.clone(); b = a.clone(); b.y += rnd(-.02, .02); b.z += rnd(-.02, .02);
-          if (!K.gut) brk = K.brk[0] + (K.brk[1] - K.brk[0]) * (.25 * Math.random() + .75 * Math.max(0, Math.min(1, (.3 - q.y) / .6)));
+          const F = S.faces[K.from] || S.faces.muscle; let q = pick(F); for (let n = 0; n < 8 && K.low && q.y > -.05; n++) q = pick(F); a = q.clone(); b = a.clone(); b[body ? 'y' : 'x'] += rnd(-.02, .02); b.z += rnd(-.02, .02); if (K.gut && !body) b.copy(pick(F));   // (loops cross from one side to the other)
+          if (body && !K.gut) brk = K.brk[0] + (K.brk[1] - K.brk[0]) * (.25 * Math.random() + .75 * Math.max(0, Math.min(1, (.3 - q.y) / .6)));
         } else { a = K.pos ? new V3(c.x + K.pos[0] * sd, c.y - .004, c.z + K.pos[1]) : new V3(c.x + Math.cos(an) * S.rx * k, c.y - .004, c.z + Math.sin(an) * S.rz * k); b = a.clone(); if (!K.pos) { b.x += rnd(-.014, .014) * k0; b.z += rnd(-.014, .014) * k0; } b.y += .006; }
         const wa = at(a, S.base.obj, new V3()), mb = toMob(b), wb = at(mb, S.mob.obj, new V3()), p = [], q = []; for (let n = 0; n < N; n++) { p.push(wa.clone().lerp(wb, n / (N - 1))); q.push(p[n].clone()); }
-        S.ropes.push({ a, b: mb, p, q, r: rnd(K.r[0], K.r[1]) * (side ? 1 : k0), brk, rest: .015, cut: -1, back: 1, slack: K.gut ? rnd(1.35, 1.9) : Math.random() < .35 ? rnd(1.03, 1.13) : rnd(.95, 1.01), K, turn: side ? rnd(0, 3) : -an });
+        S.ropes.push({ a, b: mb, p, q, r: rnd(K.r[0], K.r[1]) * (side ? 1 : k0), brk, rest: .015, cut: -1, back: 1, slack: K.gut ? body ? rnd(1.35, 1.9) : rnd(1.5, 2.3) : Math.random() < .35 ? rnd(1.03, 1.13) : rnd(.95, 1.01), K, turn: side ? rnd(0, 3) : -an });
         const col = pick(K.c); for (let v = 0; v < ROW * SIDES; v++) { const o = (t * ROW * SIDES + v) * 3, row = (v / SIDES) | 0, w = K.rings ? (row % 2 ? .7 : 1.25) : rnd(.72, 1.25); COL[o] = col[0] * w; COL[o + 1] = col[1] * w; COL[o + 2] = col[2] * w; }
       }
       // bands cling to a neighbour, threads cling to the bands
-      const M = KIND[0].n, R = S.ropes; if (side) R.slice(0, M).sort((x, y) => x.a.y - y.a.y || x.a.z - y.a.z).forEach((r, i, L) => { if (i % 3) r.mate = L[i - 1]; }); else for (let i = 0; i < M; i++) if (i % 3) R[i].mate = R[i - 1];
+      const M = KIND[0].n, R = S.ropes; if (side) R.slice(0, M).sort((x, y) => body ? x.a.y - y.a.y || x.a.z - y.a.z : Math.atan2(x.a.z, x.a.x) - Math.atan2(y.a.z, y.a.x)).forEach((r, i, L) => { if (i % 3) r.mate = L[i - 1]; }); else for (let i = 0; i < M; i++) if (i % 3) R[i].mate = R[i - 1];
       for (const r of R) if (!r.K.snap && !r.K.cloth) { const L = R.slice(0, M); r.mate = side ? L.reduce((m, q) => q.a.distanceToSquared(r.a) < m.a.distanceToSquared(r.a) ? q : m) : pick(L); }
       S.midM = toMob(c); S.root = new V3(c.x, c.y, Y.spine ? S.spineZ : c.z); S.pin = toMob(new V3(S.root.x, S.root.y + (Y.spine ? .004 : 0), S.root.z)); S.turn = S.mob.obj.quaternion.clone().invert().multiply(S.base.obj.quaternion);
       const top = at(S.pin, S.mob.obj, new V3());
       if (Y.spine) { S.v = Array.from({ length: VERT + 1 }, () => top.clone()); S.vq = S.v.map(p => p.clone()); paint(TUBES - 2, TINTS[0], true); paint(TUBES - 1, TINTS[5]); }
       for (let i = 0; i < RAGS; i++) { const p = Array.from({ length: N }, () => top.clone()); S.rags.push({ i: 1 + (Math.random() * (VERT - 1)) | 0, x: rnd(-1, 1), z: rnd(-.6, 1), len: rnd(.03, .115), r: rnd(.003, .0068), p, q: p.map(k => k.clone()), on: false }); paint(ROPES + i, pick(TINTS)); }
       geo.attributes.color.needsUpdate = true; const root = at(S.root, S.base.obj, new V3());
-      if (side) for (const y of [.24, .08, -.08, -.22]) { const w = at(t1.set(0, y, 0), S.base.obj, new V3()); tell(y === .24 ? 'tear' : 'spray', { pos: w, root: w.clone(), n: new V3(1, 0, 0) }); } else tell('tear', { pos: top, root, n: new V3(0, 1, 0) });
+      if (body) for (const y of [.24, .08, -.08, -.22]) { const w = at(t1.set(0, y, 0), S.base.obj, new V3()); tell(y === .24 ? 'tear' : 'spray', { pos: w, root: w.clone(), n: new V3(1, 0, 0) }); } else tell('tear', { pos: top, root, n: new V3(0, 1, 0) });
     }
     // one step of a chain: fall, drag, keep off the ground
     function fall(p, q, i, dt, drag) { const x = p[i], w = q[i]; const e = drag * S.pace, vx = (x.x - w.x) * e, vy = (x.y - w.y) * e, vz = (x.z - w.z) * e; w.copy(x); x.x += vx; x.y += vy - G * dt * dt; x.z += vz; if (x.y < .008) { x.y = .008; w.x = x.x - vx * .3; w.z = x.z - vz * .3; } }
     function move(dt) {
       S.pace = Math.min(1.5, dt / (S.lastDt || dt)); S.lastDt = dt;   // (steps of changing length must not change the speed)
-      const H = S.mob.obj, T = S.base && S.base.obj, n3 = type === 'body' ? new V3(1, 0, 0) : new V3(0, 1, 0); at(S.pin, H, B0); at(S.midM, H, M1); if (T) { at(S.root, T, R0); at(S.c, T, M0); } const D = T ? R0.distanceTo(B0) : 9;
+      const H = S.mob.obj, T = S.base && S.base.obj, n3 = body ? new V3(1, 0, 0) : new V3(0, 1, 0); at(S.pin, H, B0); at(S.midM, H, M1); if (T) { at(S.root, T, R0); at(S.c, T, M0); } const D = T ? R0.distanceTo(B0) : 9;
       const done = () => { S.inside = false; tell('out', { pos: Y.spine ? S.v[VERT].clone() : B0.clone().lerp(T ? R0 : B0, .5), root: T && R0.clone(), n: n3 }); };
-      let free = 0; const v = S.v;
+      let free = 0; const v = S.v; if (Y.faces && !S.spilt && D > .12) { S.spilt = true; dummy.spillHalves(S.base, S.mob, S.plane); }
       if (Y.spine) {   // what has come out hangs between the skull and the stump, the rest is still in the body
         if (S.inside) { S.e = Math.max(S.e, D); if (S.e > LEN - .035 || !T) { S.e = LEN; S.v.forEach((p, i) => S.vq[i].copy(p)); done(); } const n = Math.floor(S.e / SP); if (n > S.tick) { S.tick = n; tell('pop', { pos: T ? R0.clone() : B0.clone() }); } }
         free = S.inside ? Math.min(VERT, Math.floor(S.e / SP)) : VERT; v[0].copy(B0); S.vq[0].copy(B0); B.copy(B0);
@@ -138,19 +147,21 @@ function makeRip(scene, phys, dummy, props, out) {
       } else if (S.inside) {
         S.e = Math.max(S.e, D);
         if (Y.bone) { if (!S.tick && S.e > .022) { S.tick = 1; tell('joint', { pos: R0.clone() }); } if (S.e > .085 * (S.k || 1) + .02) done(); }        // the ball comes out of its socket
-        else { const n = Math.floor(S.e / .042); if (n > S.tick) { S.tick = n; tell('pop', { pos: T ? at(t1.set(0, .26 - n * .055, 0), T, new V3()) : B0.clone() }); if (n === 3) dummy.spillHalves(S.base, S.mob); } if (S.e > .4) done(); }   // rib by rib
+        else { const n = Math.floor(S.e / .042); if (n > S.tick) { S.tick = n; tell('pop', { pos: T ? at(body ? t1.set(0, .26 - n * .055, 0) : S.c, T, new V3()) : B0.clone() }); } if (S.e > .4) done(); }   // rib by rib
       }
       // the strands
-      let whole = 0;
+      let whole = 0; const up = new V3(0, 1, 0); if (T) up.applyQuaternion(T.quaternion);
       for (const r of S.ropes) {
         const K = r.K, p = r.p, q = r.q; if (T) at(r.a, T, A); at(r.b, H, B);
-        if (r.cut < 0) { const d = T ? A.distanceTo(B) : 9; r.rest = Math.max(r.rest, Math.min(d, K.gut ? .45 : 9) * r.slack); if (d > .1) r.brk -= dt * (K.gut ? .01 : .02); if (d > r.brk) { r.cut = 2 + (Math.random() * (N - 4)) | 0; r.half = Math.min(K.gut ? .34 : .16, r.rest * .5) / (N / 2); if (K.snap) tell('snap', { what: K.snap, pos: p[r.cut].clone(), a: r.a, n: n3 }); } else whole++; }
+        if (r.cut < 0) { const d = T ? A.distanceTo(B) : 9; r.rest = Math.max(r.rest, Math.min(d, K.gut ? body ? .45 : .34 : 9) * r.slack); if (d > .1) r.brk -= dt * (K.gut ? .01 : .02); if (d > r.brk) { r.cut = 2 + (Math.random() * (N - 4)) | 0; r.half = Math.min(K.gut ? .34 : .16, r.rest * .5) / (N / 2); if (K.snap) tell('snap', { what: K.snap, pos: p[r.cut].clone(), a: r.a, n: n3 }); } else whole++; }
         if (r.cut >= 0) r.back += ((K.gut ? .9 : .62) - r.back) * Math.min(1, dt * 7);                       // a snapped end springs back and hangs
         const seg = r.cut < 0 ? r.rest / (N - 1) : r.half * r.back;
         if (T || r.cut < 0) { p[0].copy(A); q[0].copy(A); } p[N - 1].copy(B); q[N - 1].copy(B);
         for (let i = 1; i < N - 1; i++) fall(p, q, i, dt, .96);
         // like cheese: the stretched middle necks in toward the core, and neighbours stick together and part again at the ends
-        if (r.cut < 0 && T && !K.cloth && !K.gut) { const m = r.mate, k0 = Math.min(1, A.distanceTo(B) * 7); for (let i = 2; i < N - 2; i++) { const u = i / (N - 1), w = Math.sin(Math.PI * u) * k0; if (type !== 'body') p[i].lerp(t2.copy(M0).lerp(M1, u), (Y.bone ? .028 : .05) * w); if (m && m.cut < 0) p[i].lerp(m.p[i], (type === 'body' ? .3 : .22) * w); } }
+        if (r.cut < 0 && T && !K.cloth && !K.gut) { const m = r.mate, k0 = Math.min(1, A.distanceTo(B) * 7); for (let i = 2; i < N - 2; i++) { const u = i / (N - 1), w = Math.sin(Math.PI * u) * k0; if (!body) p[i].lerp(t2.copy(M0).lerp(M1, u), (Y.bone ? .028 : Y.faces ? .022 : .05) * w); if (m && m.cut < 0) p[i].lerp(m.p[i], (Y.faces ? .3 : .22) * w); } }
+        if (T && Y.faces && !body) for (let i = 1; i < N - 1; i++) {   // slack lies in coils on the open stump, not inside it
+          t2.copy(p[i]).sub(M0); const y = t2.dot(up); if (y > .012 || y < -.25) continue; t3.copy(up).multiplyScalar(y); t2.sub(t3); if (t2.lengthSq() > .017) continue; p[i].addScaledVector(up, .012 - y); q[i].lerp(p[i], .7); }
         for (let k = 0; k < 5; k++) for (let i = 1; i < N; i++) if (i - 1 !== r.cut) link(p[i - 1], p[i], seg, i === 1 ? 0 : 1, i === N - 1 ? 0 : 1);
       }
       S.whole = whole; S.D = D;
@@ -176,10 +187,10 @@ function makeRip(scene, phys, dummy, props, out) {
       S.rags.forEach((r, k) => tube(ROPES + k, r.p, N, i => r.on ? r.r * (1.2 - .7 * i / (N - 1)) * (i === N - 2 ? 1.5 : i === N - 1 ? 0 : 1) : 0));
       if (Y.spine) {   // the meat on the front of the spine, the cord behind, the bones
         const back = new V3(0, 0, 1).applyQuaternion(S.mob.obj.quaternion), out1 = i => i * SP <= S.e + .004;
-        for (const [t, off, rad] of [[TUBES - 2, -.011, .0098], [TUBES - 1, .011, .0042]]) tube(t, S.v.map(p => p.clone().addScaledVector(back, off)), VERT + 1, i => out1(i) ? rad * (1 + .28 * Math.sin(i * 2.3)) * (i === VERT ? .3 : 1) : 0);
+        for (const [t, off, rad] of [[TUBES - 2, -.011, .0098], [TUBES - 1, .011, .0042]]) tube(t, S.v.map(p => p.clone().addScaledVector(back, off)), VERT + 1, i => out1(i) ? rad * big * (1 + .28 * Math.sin(i * 2.3)) * (i === VERT ? .3 : 1) : 0);
         for (let i = 0; i < VERT; i++) {
           const a = S.v[i], b = S.v[i + 1]; ey.copy(a).sub(b); if (ey.lengthSq() < 1e-9) ey.set(0, 1, 0); ey.normalize(); ex.crossVectors(ey, back); if (ex.lengthSq() < 1e-4) ex.set(1, 0, 0); ex.normalize(); ez.crossVectors(ex, ey);
-          const s = (i + .3) * SP <= S.e ? .9 + .03 * i : 1e-4; mt.makeBasis(ex, ey, ez); mt.scale(sc.set(s, s, s)); mt.setPosition((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); spineMesh.setMatrixAt(i, mt);
+          const s = (i + .3) * SP <= S.e ? (.9 + .03 * i) * big : 1e-4; mt.makeBasis(ex, ey, ez); mt.scale(sc.set(s, s, s)); mt.setPosition((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); spineMesh.setMatrixAt(i, mt);
         }
         spineMesh.instanceMatrix.needsUpdate = true;
       }
@@ -200,8 +211,8 @@ function makeRip(scene, phys, dummy, props, out) {
   const live = () => Object.values(tears).filter(t => t.state);
   function clear() { for (const t of Object.values(tears)) t.clear(); pair = null; last = null; }
   // tear the join called key (dummy.joinBetween). Returns the tear, or null if it wouldn't come
-  function begin(key) {
-    const T = dummy.tear(key); if (!T) return null; const type = key === 'body' ? 'body' : key === 'neck' ? 'head' : 'limb'; let id = key; if (tears[id] && tears[id].state && tears[id].state.whole) id += '2';
+  function begin(key, a, b) {
+    const T = dummy.tear(key, a, b); if (!T) return null; if (T.type === 'waistBare') key = 'waistBare'; const type = T.type || (key === 'body' ? 'body' : key === 'neck' ? 'head' : 'limb'); let id = key; if (tears[id] && tears[id].state && tears[id].state.whole) id += '2';
     const t = tears[id] || (tears[id] = makeTear(type)); t.begin(Object.assign(T, { baseName: T.base.name, mobName: T.mob.name })); last = t; return t;
   }
   // while strands hold, they draw the two parts together: sticky, not springy, so they sag back and don't snap back
@@ -219,8 +230,17 @@ function makeRip(scene, phys, dummy, props, out) {
     const [h, o] = props.held;
     if (!h || !o || h.prop || o.prop) pair = null;
     else {
-      const d = h.hand.pos.distanceTo(o.hand.pos); if (!pair || pair.h !== h || pair.o !== o) { const t = live().find(t => { const n = [h.item, o.item]; return n.includes(t.state.mob) && n.includes(t.state.base); }); pair = { h, o, d, tear: t || null, key: t ? null : dummy.joinBetween(h.item, o.item) }; }
-      if (pair.key && d - pair.d > .03) { pair.tear = begin(pair.key); pair.key = null; }
+      const d = h.hand.pos.distanceTo(o.hand.pos); if (!pair || pair.h !== h || pair.o !== o) { const t = live().find(t => { const n = [h.item, o.item]; return n.includes(t.state.mob) && n.includes(t.state.base); }); pair = { h, o, d, tear: t || null, key: t ? null : dummy.joinBetween(h.item, o.item), v: h.hand.pos.clone().sub(o.hand.pos) }; }
+      if (pair.key && d - pair.d > .03) {
+        // two hands on the body: pulled sideways it splits down the middle, pulled lengthwise the top comes off the bottom
+        let key = pair.key; const a = h.item, b = o.item; pair.key = null;
+        if (key === 'body') { const v = h.hand.pos.clone().sub(o.hand.pos).sub(pair.v), q = a.obj.quaternion, up = v.dot(new V3(0, 1, 0).applyQuaternion(q)), across = v.dot(new V3(1, 0, 0).applyQuaternion(q)); if (Math.abs(up) > Math.abs(across)) { key = 'waist'; pair.up = up; } }
+        const up = pair.up, t = begin(key, a, b); pair.tear = t || (key === 'waist' ? begin(key = 'body', a, b) : null);
+        if (t && key === 'waist') {   // each hand keeps the half it's pulling
+          const S = t.state, of = (L, it) => L.find(p => p.name.slice(0, 6) === it.name.slice(0, 6)) || L[0], hold = [h, o].map(k => ({ pos: k.hand.pos.clone(), quat: k.hand.quat.clone() })), top = up > 0 ? 0 : 1;
+          props.take(0, hold[0], { item: of(top === 0 ? S.high : S.low, a), prop: false }); props.take(1, hold[1], { item: of(top === 1 ? S.high : S.low, b), prop: false }); pair = { h: props.held[0], o: props.held[1], d, tear: t, key: null };
+        }
+      }
     }
     for (const t of live()) t.update(dt, wdt, !!(pair && pair.tear === t));
     const S = last && last.state;   // nobody's holding the body up any more: it goes over

@@ -56,7 +56,7 @@ function makeDummy(scene, renderer, phys, opts) {
     p.obj.traverse(o => { if (o.isMesh && !o.geometry.userData.shared) o.geometry.dispose(); });   // (a whole part's geometry is shared by every monkey)
     const k = pieces.indexOf(p); if (k >= 0) pieces.splice(k, 1);
   }
-  function reset() {
+  function reset() { spineOut = false;
     for (const j of joints.slice()) unjoint(j);
     for (const p of pieces.slice()) removePiece(p);
     scene.remove(mk.root);
@@ -191,6 +191,15 @@ function makeDummy(scene, renderer, phys, opts) {
     for (const o of r) { const m = r2.find(q => at(q) === at(o)), A = o.userData.piece, B = m && m.userData.piece; if (!A || !B || !pieces.includes(A) || !pieces.includes(B)) continue; const c = new C.LockConstraint(A.body, B.body); c.collideConnected = false; phys.W.addConstraint(c); joints.push({ c, a: A, b: B, lock: true }); }
     return r;
   }
+  // the strip of bone down the middle, and the cord, come out of these torso pieces
+  let spineOut = false;
+  function stripSpine(list) {
+    for (const p of list) {
+      const W = p.obj.userData, sd = /^torsoL/.test(p.name) ? -1 : 1; if (!W.src) continue;
+      const strip = L => { const bones = L.filter(o => o.name === 'bones' && !o.isCap); if (!bones.length) return L; const r = SLICER.sliceSolids(bones, new THREE.Plane(new V3(sd, 0, 0), -.024)); if (!r) return L; const keep = [...r.pos, ...r.neg].filter(o => { let x = 0; for (let i = 0; i < o.g.pos.length; i += 3) x += o.g.pos[i]; return Math.abs(x / (o.g.pos.length / 3)) > .024 - 1e-3 && x * sd > 0; }); return L.filter(o => o.name !== 'bones' && o.name !== 'cord').concat(keep); };
+      W.src = strip(W.src); if (W.whole) W.whole = strip(W.whole); W.key = null; W.open = true; MONKEY.dress(p.obj); events.push({ redress: p.name, obj: p.obj });
+    }
+  }
   /* The head is being pulled off: tear the neck through at the collar. What's left of the neck stays on the head (and
      becomes part of it), the spine and its cord leave the body (rip.js draws them coming out). Returns where, in the
      body's own frame, and the two pieces, or null if the head isn't on a body. */
@@ -216,12 +225,7 @@ function makeDummy(scene, renderer, phys, opts) {
     U.src = U.src.concat(add); if (U.whole) U.whole = U.whole.concat(add); U.key = null; U.open = true; MONKEY.dress(head.obj); U.box = SLICER.localBox(head.obj); events.push({ redress: 'head', obj: head.obj });
     // (no blood yet: the skin is still whole over it. Only the stains move over to the new pieces)
     const fork = events.splice(from).filter(e => e.cut).map(e => ({ from: e.from, objs: e.objs.filter(o => !gone.has(o)) })); events.push({ fork }, { redress: 'head', obj: head.obj });
-    // the body no longer has a spine: the strip of bone down the middle comes out of each half
-    for (const p of pieces.filter(p => /^torso[LR]$/.test(p.name))) {
-      const W = p.obj.userData, sd = p.name === 'torsoL' ? -1 : 1; if (!W.src) continue;
-      const strip = L => { const bones = L.filter(o => o.name === 'bones' && !o.isCap); if (!bones.length) return L; const r = SLICER.sliceSolids(bones, new THREE.Plane(new V3(sd, 0, 0), -.024)); if (!r) return L; const keep = [...r.pos, ...r.neg].filter(o => { let x = 0; for (let i = 0; i < o.g.pos.length; i += 3) x += o.g.pos[i]; return Math.abs(x / (o.g.pos.length / 3)) > .024 - 1e-3 && x * sd > 0; }); return L.filter(o => o.name !== 'bones' && o.name !== 'cord').concat(keep); };
-      W.src = strip(W.src); if (W.whole) W.whole = strip(W.whole); W.key = null; W.open = true; MONKEY.dress(p.obj); events.push({ redress: p.name, obj: p.obj });
-    }
+    stripSpine(pieces.filter(p => /^torso/.test(p.name))); spineOut = true;
     const torso = pieces.find(p => p.name === T0.name), s = box.getSize(new V3()), full = necks.length > 1; if (!torso) return null;
     return { mob: head, base: torso, c: new V3(full ? 0 : (box.min.x + box.max.x) / 2, Y, (box.min.z + box.max.z) / 2), rx: full ? s.x / 2 : s.x / 2, rz: s.z / 2, spineZ: .037 };
   }
@@ -236,10 +240,20 @@ function makeDummy(scene, renderer, phys, opts) {
   }
   /* Tear that join: { base, mob, c, rx, rz, k } in the base's frame, +y toward the mob (+x for the body). The limb is cut
      through just past the joint, so both ends are open flesh. */
-  function tear(key) {
+  function tear(key, pa, pb) {
     if (mode === 'stand') toRagdoll(new V3(0, 0, 0)); limp = null; if (key === 'neck') return tearHead();
+    if (key === 'waist') {   // the top half off the bottom, just above the belt
+      const t = [pa, pb].find(p => pieces.includes(p) && p.obj.userData.src) || pieces.find(p => /^torso[LR]$/.test(p.name)); if (!t) return null; const Y = -.055, bx = t.obj.userData.box; if (bx.min.y > Y - .06 || bx.max.y < Y + .06) return null;
+      t.obj.updateMatrixWorld(true); const pl = new THREE.Plane(new V3(0, 1, 0), -Y).applyMatrix4(t.obj.matrixWorld), from = events.length, was = new Set(pieces); if (!cut(t.obj, pl, pl.normal.clone(), 1, true)) return null;
+      const fork = events.splice(from).filter(e => e.cut).map(e => ({ from: e.from, objs: e.objs })); events.push({ fork });
+      const now = pieces.filter(p => !was.has(p) && /^torso/.test(p.name)), cy = p => p.obj.userData.box.getCenter(new V3()).y, low = now.filter(p => cy(p) < Y), high = now.filter(p => cy(p) >= Y), base = low[0], mob = high[0]; if (!base || !mob) return null;
+      const faces = {}; for (const p of low) for (const o of p.obj.userData.src) if (o.isCap) { const P = o.g.pos, F = faces[o.name] || (faces[o.name] = []); for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i + 1] - Y) < .002) F.push(new V3(P[i], Y, P[i + 2])); }
+      for (const k in faces) if (!faces[k].length) delete faces[k]; if (!faces.muscle) return null;
+      let z = .06; if (faces.cord) z = faces.cord.reduce((n, v) => n + v.z, 0) / faces.cord.length - .012; const bare = spineOut; if (!bare) stripSpine(low);
+      return { base, mob, low, high, c: new V3(0, Y, 0), rx: .12, rz: .09, faces, spineZ: z, type: bare ? 'waistBare' : 'waist', plane: Y };
+    }
     if (key === 'body') {
-      const j = joints.find(j => j.lock && /^torso/.test(j.a.name)); if (!j) return null; const L = /^torsoL/.test(j.a.name) ? j.a : j.b, Rr = L === j.a ? j.b : j.a; if (!L.obj.userData.src) return null;
+      const j = joints.find(j => j.lock && (j.a === pa || j.b === pa) && (j.a === pb || j.b === pb)) || joints.find(j => j.lock && /^torso/.test(j.a.name)); if (!j) return null; const L = /^torsoL/.test(j.a.name) ? j.a : j.b, Rr = L === j.a ? j.b : j.a; if (!L.obj.userData.src) return null;
       unjoint(j);   // (the head goes with one half)
       { const n = joints.filter(k => /^neck/.test(k.key || '')); if (n.length > 1) unjoint(n[(Math.random() * 2) | 0]); }
       open(L); open(Rr); for (const p of [L, Rr]) p.body.wakeUp();
@@ -254,7 +268,9 @@ function makeDummy(scene, renderer, phys, opts) {
     const s = box.getSize(new V3()), c = box.getCenter(new V3()); return { base, mob, c: c.setY(Y), rx: s.x / 2, rz: s.z / 2, k: Math.min(1.1, (s.x + s.z) / 4 / .045) };
   }
   // the body has been pulled open: an organ or two falls out of each half
-  function spillHalves(a, b) { for (const [p, s] of [[a, -1], [b, 1]]) { if (!p || !pieces.includes(p)) continue; const pl = new THREE.Plane(new V3(s, 0, 0), 0).applyMatrix4(p.obj.matrixWorld), U = p.obj.userData; U.section = U.section || { size: .3, centre: new V3(), normal: new V3(-s, 0, 0) }; spill(p.obj, pl, new V3(0, 0, 0)); } }
+  function spillHalves(a, b, y) {
+    if (y !== undefined) { for (const [p, s] of [[a, -1], [b, 1]]) { if (!p || !pieces.includes(p)) continue; const pl = new THREE.Plane(new V3(0, s, 0), -y * s).applyMatrix4(p.obj.matrixWorld), U = p.obj.userData; U.section = U.section || { size: .3, centre: new V3(0, y, 0), normal: new V3(0, -s, 0) }; spill(p.obj, pl, new V3(0, 0, 0)); } return; }
+    for (const [p, s] of [[a, -1], [b, 1]]) { if (!p || !pieces.includes(p)) continue; const pl = new THREE.Plane(new V3(s, 0, 0), 0).applyMatrix4(p.obj.matrixWorld), U = p.obj.userData; U.section = U.section || { size: .3, centre: new V3(), normal: new V3(-s, 0, 0) }; spill(p.obj, pl, new V3(0, 0, 0)); } }
   function topple() { const a = Math.random() * 6.283; limp = { dir: new V3(Math.cos(a), 0, Math.sin(a)), t: 5, hard: 2 };
     for (const p of pieces) if (/^torso/.test(p.name)) { const b = p.body; b.wakeUp(); b.applyImpulse(new C.Vec3(limp.dir.x * p.mass * 1.5, 0, limp.dir.z * p.mass * 1.5), new C.Vec3(b.position.x, b.position.y + .28, b.position.z)); } }
   // someone has hold of the standing dummy: it leans after the hand, and comes down if it's hauled far enough
