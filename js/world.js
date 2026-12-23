@@ -97,6 +97,8 @@ function makeWorld() {
   }
   // world sdf at a point (all shapes), and its gradient: the contact normal
   W.distance = (p, r) => { gather(p, p, r || .5); return sdf(p); };
+  // many points near p at once: f is given a way to ask how far any of them is from the nearest surface
+  W.patch = (p, r, f) => { gather(p, p, r); f(sdf); };
   const gp = new V3();
   function normalAt(p, out) {
     const e = 1e-3;

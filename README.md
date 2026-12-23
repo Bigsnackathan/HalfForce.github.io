@@ -93,9 +93,14 @@ Every effect is generated at runtime from the physics. Each contact becomes an i
 relative velocity, the two bodies, their materials and the impact energy) and what you see depends on all of it:
 - **Droplets** are simulated (gravity, air drag by size, flutter for fibres) and collide with the yard and with moving
   surfaces: the dummy's pieces, the sword and your own body. Sizes follow a power law and every burst is randomised.
-- **The yard** keeps marks where drops land: splats that spread, stay glossy, then dry dark (soaking into dirt within
-  seconds, staying wet on stone longer), smears where a bloody piece skids, dust scuffs, pale scratches with sparks on
-  stone, gouges with splinters in wood. Marks are checked against the real surface so they never hang off an edge.
+- **Blood is a liquid** (blood.js), not pictures. *On bodies and steel* each part holds a small 3D grid of how much blood is
+  where and how wet. *Runs* are drops that crawl over the real surface: down whichever way is down now, along wet paths, slower
+  as they thin, soaking into cloth, dripping off edges, thrown off by a fast move. *On the ground* it is a depth in
+  millimetres on tiles of 64 x 64 cells: it spreads, fills dips, joins up, slides down walls, drips off ledges, soaks into dirt
+  and stays on stone. A wound lying on the ground feeds a growing pool; a hand put in it splashes, parts it and comes away red.
+- **Head shots** (headshot.js): three wounds, `through`, `split` and `burst`, cut into the real layers of the head from where
+  the bullet went in and which way it was going, over a few frames. Later shots add to them (four at most).
+- **The yard** also keeps dust scuffs, pale scratches with sparks on stone and gouges with splinters in wood.
 - **Cloth, leather, fur and steel** take marks in each part's own 3D frame (no UVs, no seams, no stretching): quilted
   linen soaks blood up and keeps its weave, leather and fur hold a glossy film, steel loses its shine. Marks follow the
   stance, your hands and the ragdoll, survive being cut in two, and rub off onto the floor or a hand while wet.

@@ -154,6 +154,7 @@ FX.ProceduralParticleSystem = class {
         t.m.compose(t.c2.copy(P.p).addScaledVector(d, .5), t.q.setFromUnitVectors(t.up, d.divideScalar(l)), t.s.set(w, l * .62 + w, w)); mesh.setMatrixAt(k[mi], t.m); mesh.setColorAt(k[mi], P.col); k[mi]++;
       }
     }
+    if (this.extra) { const lit = this.meshes[0]; this.extra((p, q, x, y, z, col) => { if (k[0] >= lit.instanceMatrix.count) return; t.m.compose(p, q, t.s.set(x, y, z)); lit.setMatrixAt(k[0], t.m); lit.setColorAt(k[0]++, col); }); }
     this.meshes.forEach((m, i) => { m.count = k[i]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
   }
   clear() { this.pool.clear(); this.draw(); }

@@ -36,6 +36,7 @@ function makeFX(o) {
     grit: [C(.28, .27, .25), C(.52, .50, .47)],
   };
   pal.dust.concrete = pal.dust.stone; pal.dust.iron = pal.dust.stone; pal.dust.cloth = pal.dust.dirt;
+  const sheets = new FX.BloodSheets(o.scene, o.world, dms, ps, o.renderer, pal), runners = new FX.BloodRunners(ch, ps, sheets, o.world, pools, pal); ch.runners = runners; ps.extra = put => runners.draw(put);
   const ragdoll = new FX.RagdollEffectIntegration(ch, ps, pools, Q, pal);
 
   // the bodies we put marks on
@@ -84,6 +85,7 @@ function makeFX(o) {
     const n = ev.normal.clone().negate(), tg = tangent(ev.relVel, n, new V3());
     ps.spawn('dust', ev.pos, { count: 3 + 22 * I, dir: n, spread: 1.3, speed: [.2, .6 + 1.6 * I], size: [.002, .006], colors: pal.dust[mat] || pal.dust.dirt, jitter: .03 });
     if (isHard(mat) && vn > 2) ps.spawn('grit', ev.pos, { count: 2 + 5 * I, dir: n, spread: 1, speed: [.3, 1.2], size: [.0008, .002], colors: pal.grit });
+    { const got = sheets.press(ev.pos, .05 + .05 * I, n); if (got > .03 && ev.a.obj) { ch.mark(ev.a.obj, ev.pos, tg, .04, 0, Math.min(1, .35 + got), .4); if (vn > 1.4) ps.spawn('blood', ev.pos, { count: 8 + 26 * I, dir: n, spread: 1.2, speed: [.4, 1 + 2 * I], size: [.0009, .0034], colors: pal.blood }); } }
     env.add(2, ev.pos, n, tg, .07 + .16 * I + tg.length() * .05, .06 + .1 * I, mat, .7 + .3 * I, ps.camPos);
     if (ev.a.obj) ch.mark(ev.a.obj, ev.pos, tg.clone().normalize(), .03 + .05 * I, mat === 'dirt' ? 1 : 2, .55 + .4 * I, 0);
     transfer(ev.a.obj, ev.pos, n, tg, mat, 1);
@@ -100,8 +102,7 @@ function makeFX(o) {
     if (!obj) return;
     const w = ch.wetAt(obj, pos); if (w < .15) return;
     const ts = tg.length();
-    if (ts > .4) env.add(1, pos, n, tg, Math.min(.35, .06 + ts * .08), .04 + .02 * Math.random(), mat, Math.min(1, w * 1.3) * k, ps.camPos);
-    else env.add(0, pos, n, null, .05 + .03 * Math.random(), .05 + .03 * Math.random(), mat, Math.min(1, w * 1.1) * k, ps.camPos);
+    const f = .16 + .5 * Math.min(1, w * 1.2) * k; if (ts > .4) { for (let i = 0; i < 4; i++) if (!sheets.pour(pos.clone().addScaledVector(tg, (i / 3 - .5) * Math.min(.22, .04 + ts * .05) / ts), 0, .016 + .01 * Math.random(), n, tg, mat, f)) break; } else sheets.pour(pos, 0, .022 + .014 * Math.random(), n, null, mat, f);
   }
   function cut(ev) {
     const I = THREE.MathUtils.clamp((ev.speed || 3) / 6, .3, 1), n = ev.normal, swing = ev.dir.lengthSq() > 1e-6 ? ev.dir.clone().normalize() : t.up.clone();
@@ -136,7 +137,8 @@ function makeFX(o) {
     if (ev.hand) {
       if (mat === 'dirt' && Math.random() < .3) ch.mark(ev.hand, ev.pos, null, .02 + .01 * Math.random(), 1, .18, 0);
       const w = ch.wetAt(ev.hand, ev.pos);
-      if (w > .15) env.add(0, ev.pos, n, ev.fwd || null, .06 + .02 * Math.random(), .05 + .02 * Math.random(), mat, Math.min(1, w * 1.2), ps.camPos);
+      const got = sheets.press(ev.pos, .045, n); if (got > .04) { ch.mark(ev.hand, ev.pos, null, .034, 0, Math.min(1, .3 + got), .2); if (sp > .8) ps.spawn('blood', ev.pos, { count: 3 + 10 * Math.min(1, got) * Math.min(1, sp / 3), dir: n, spread: 1.25, speed: [.3, .7 + sp * .35], size: [.0008, .0028], colors: pal.blood }); }   // a hand down in a pool: it splashes, parts, and comes away red
+      else if (w > .15) for (const [a, b, r] of [[0, 0, .022], [.018, .022, .01], [-.004, .03, .01], [-.024, .02, .01]]) sheets.pour(ev.pos.clone().add(t.a.set(a, 0, -b)), 0, r, n, null, mat, .16 + .4 * Math.min(1, w));
     }
     if (sp > 2.5 && mat === 'dirt' && Math.random() < .35) env.add(2, ev.pos, n, ev.fwd || null, .06, .05, mat, .45, ps.camPos);
   }
@@ -248,6 +250,13 @@ function makeFX(o) {
       if (ev.exit) { ch.mark(obj, ev.exit.clone().addScaledVector(ev.dir, -.003), null, .02 * k, 4, 1, 0); ps.spawn('blood', ev.exit, { count: Math.round(80 * k), noLod: true, dir: ev.dir, spread: .42, speed: [.6, 5.5], size: [.0012, .0052], inherit, colors: pal.blood, min: 40 }); ps.spawn('blood', ev.exit, { count: Math.round(26 * k), noLod: true, dir: ev.dir, spread: .7, speed: [.3, 2.4], size: [.003, .0078], inherit, colors: pal.blood, min: 14 }); ps.spawn('gib', ev.exit, { count: Math.round(6 * k), dir: ev.dir, spread: .7, speed: [1, 4.5], size: [.002, .006], colors: pal.gib, min: 2 }); ragdoll.bleed(obj, ev.exit, ev.dir, .035, 180 * k, FX.rand(8, 13), body); }
       return;
     }
+    if (ev.type === 'headshot') {     // the wound itself is ready (headshot.js): it soaks round the edge and runs from all of it
+      const obj = ev.obj, c = ch.get(obj); if (!c) return; c.adopt(obj); for (const s of c.stains.slice()) if (s.kind === 4) c.stains.splice(c.stains.indexOf(s), 1); c.upload(); const v = c.volume(), body = pieceBody(obj), inherit = body ? bodyVel(body).multiplyScalar(.7) : null, k = ev.model === 'burst' ? 1.6 : ev.model === 'split' ? 1.25 : .8, m = obj.matrixWorld; obj.updateMatrixWorld();
+      for (const r of ev.rim) { v.dab(r.p, FX.rand(.006, .013) * (r.big ? 1.3 : .9), FX.rand(.5, .95), 1); if (r.big) for (let i = 0; i < 3; i++) v.dab(t.a.set(FX.rand(-1, 1), FX.rand(-1, 1), FX.rand(-1, 1)).multiplyScalar(.045).add(r.p), FX.rand(.0025, .009), FX.rand(.4, .8), .85); }
+      for (const big of [true, false]) { const L = ev.rim.filter(r => r.big === big); if (!L.length) continue; const p = t.b.set(0, 0, 0), n = t.c.set(0, 0, 0); for (const r of L) { p.add(r.p); n.add(r.n); } p.divideScalar(L.length); n.normalize(); const w = p.clone().applyMatrix4(m), d = n.clone().transformDirection(m), E = ragdoll.bleed(obj, w, d, big ? .05 : .02, (big ? 210 : 70) * k, big ? 17 : 11, body); if (E) { E.rim = L; E.run = 0; }
+        if (big) { ps.spawn('blood', w, { count: 60 * k, noLod: true, dir: d, spread: .8, speed: [.5, 3.6], size: [.0014, .0062], inherit, colors: pal.blood, jitter: .03, min: 24 }); ps.spawn('gib', w, { count: 9 * k, dir: d, spread: .85, speed: [.8, 3.8], size: [.003, .0095], inherit, colors: pal.gib, jitter: .025, min: 4 }); for (let i = 0; i < 5 * k; i++) { const a = d.clone().add(t.a.set(FX.rand(-.6, .6), FX.rand(-.1, .8), FX.rand(-.6, .6))).normalize(); ps.strand(w, a.clone().multiplyScalar(FX.rand(.3, .8)), a.multiplyScalar(FX.rand(1.4, 3.2)), 13, FX.rand(.0024, .0046), pal.blood); } } }
+      return;
+    }
     if (ev.type === 'bullet') {       // a bullet into the yard
       const n = ev.n, m = ev.mat, dir = n.clone().add(ev.dir.clone().addScaledVector(n, -2 * ev.dir.dot(n)).multiplyScalar(.5)).normalize();
       if (isHard(m) || m === 'metal') { ps.spawn('spark', ev.pos, { count: 18, dir, spread: .8, speed: [1.5, 6], size: [.0004, .001], colors: pal.spark, min: 4 }); ps.spawn('grit', ev.pos, { count: 14, dir: n, spread: .9, speed: [.6, 2.8], size: [.0008, .003], colors: pal.grit, min: 4 }); }
@@ -271,11 +280,15 @@ function makeFX(o) {
 
   /* ---------- particles meeting surfaces ---------- */
   ps.onLand = (P, h, vn) => {
-    if (P.type === 'gib') { env.add(0, h.pos.clone().addScaledVector(h.n, -P.r), h.n, null, P.r * FX.rand(4, 7), P.r * FX.rand(4, 7), h.mat, .9, ps.camPos); return; }
+    if (P.type === 'gib') { if (sheets.pour(h.pos.clone().addScaledVector(h.n, -P.r), 90 + P.r * 9000, P.r * 2.2, h.n, null, h.mat)) return; env.add(0, h.pos.clone().addScaledVector(h.n, -P.r), h.n, null, P.r * FX.rand(4, 7), P.r * FX.rand(4, 7), h.mat, .9, ps.camPos); return; }
     if (P.type !== 'blood') return;
     const vt = tangent(P.v, h.n, t.a), ts = vt.length();
     let s = Math.max(.006, P.r * (6 + Math.max(0, vn) * 2)) * FX.rand(.85, 1.2);
     const e = 1 + Math.min(2.2, ts / (Math.max(0, vn) + .5) * .9);
+    { // it lands, flattens and spreads as far as the fall drives it; a real amount of blood, so enough drops make a pool
+      const mm3 = 4.19 * Math.pow(P.r * 1000, 3) * 4.5, d = sheets.depth(h.pos, h.n); if (sheets.pour(h.pos.clone().addScaledVector(h.n, -P.r), mm3, d > .25 ? P.r * 2 : P.r * (1.9 + Math.min(3.2, Math.max(0, vn) * .55)), h.n, ts > .3 ? vt.clone().multiplyScalar(.75 / (Math.max(0, vn) + .5)) : null, h.mat)) {
+        if (!P.sec && P.r > .0015 && vn > 1.8 && Math.random() < .8) { const q = h.n.clone(); if (ts > .05) q.addScaledVector(vt, .8 / ts); q.normalize(); ps.spawn('blood', h.pos.clone().addScaledVector(h.n, .003), { count: FX.rand(2, d > .25 ? 7 : 5), noLod: true, dir: q, spread: .95, speed: [vn * .1, vn * .34], size: [P.r * .16, P.r * .42], colors: pal.blood, sec: true }); }
+        return; } }
     if (s < .016) { if (env.join(h.pos, .12, .04)) return; s *= 1.7; }   // a fine drop: part of a fresh mark nearby, or a small one of its own
     env.add(0, h.pos.clone().addScaledVector(h.n, -P.r), h.n, ts > .05 ? vt.clone() : null, s * e, s, h.mat, FX.rand(.8, 1), ps.camPos);
     // a hard landing throws a crown of finer drops
@@ -311,8 +324,8 @@ function makeFX(o) {
       gaitWas[i] = h.swing;
     });
     impacts.flush();
-    bladeBlood(dt); ragdoll.update(dt);
-    ch.update();
+    runners.amount = ps.amount === undefined ? 1 : ps.amount; bladeBlood(dt); ragdoll.update(dt);
+    ch.update(o.renderer, dt); runners.update(dt, time); sheets.update(dt);
     ps.movers = ch.movers(ps.movers, moverCache);
     if (camPos) ps.camPos.copy(camPos);
     ps.update(dt);
@@ -320,15 +333,16 @@ function makeFX(o) {
   }
   function setQuality(name) {
     Q = FX.QUALITY[name] || FX.QUALITY.desktop;
-    dms.setQuality(Q); ps.setQuality(Q); env.setQuality(Q); ch.setQuality(Q); ragdoll.setQuality(Q);
+    dms.setQuality(Q); ps.setQuality(Q); env.setQuality(Q); ch.setQuality(Q); ragdoll.setQuality(Q); runners.setQuality(Q); sheets.setQuality(Q);
   }
   // a fresh round: the dummy is rebuilt (its marks go with it); your body and the sword are cleaned
-  function cleanBodies() { blade.wet = 0; ch.clear('player'); ch.clear('sword'); ragdoll.clear(); }
+  function cleanBodies() { blade.wet = 0; ch.clear('player'); ch.clear('sword'); ragdoll.clear(); runners.clear(); }
   function stats() {
     const s = pools.stats(); let stains = 0; for (const c of ch.ctrls.values()) stains += c.stains.length;
     const r = { quality: Q.name, pools: s, stains, surfaces: ch.ctrls.size, events: Object.assign({}, counts), msPerFrame: frames ? +(ms / frames).toFixed(3) : 0, materialClones: dms.clones };
     ms = 0; frames = 0; return r;
   }
   setQuality('desktop');
-  return { update, emit: ev => impacts.emit(ev), setQuality, cleanBodies, stats, impacts, ps, env, ch, ragdoll, dms, pools, pal, get Q() { return Q; } };
+  { const c = env.clear.bind(env); env.clear = () => { c(); sheets.clear(); }; }
+  return { sheets, runners, update, emit: ev => impacts.emit(ev), setQuality, cleanBodies, stats, impacts, ps, env, ch, ragdoll, dms, pools, pal, get Q() { return Q; } };
 }

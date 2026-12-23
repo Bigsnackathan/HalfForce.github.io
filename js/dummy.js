@@ -65,7 +65,7 @@ function makeDummy(scene, renderer, phys, opts) {
     WEAR.tint(mk.P, w.look.fur, w.look.cloth); mk.root.updateMatrixWorld(true); for (const p of pieces) { syncBody(p, 0); p.body.velocity.set(w.vel.x, w.vel.y, w.vel.z); }
     toRagdoll(dir); for (const p of pieces) { p.body.velocity.x += dir.x * push; p.body.velocity.z += dir.z * push; p.body.velocity.y += Math.max(0, dir.y) * push + .3 * push; }
   }
-  function reset() { spineOut = false; later.length = 0;
+  function reset() { spineOut = false; later.length = 0; headJobs.length = 0;
     for (const j of joints.slice()) unjoint(j);
     for (const p of pieces.slice()) removePiece(p);
     scene.remove(mk.root);
@@ -430,12 +430,23 @@ function makeDummy(scene, renderer, phys, opts) {
   }
   /* A bullet: in at `at`, along dir, and out the other side if it goes through. The standing dummy rocks; the head drops it
      at once, the body after a few; a limb hit three times in much the same place comes off. */
-  function shoot(p, at, dir, dmg) {
+  const headJobs = [];
+  /* The head's own wounds (headshot.js): worked out over the next few frames, behind the spray. how: { big, far } the gun
+     and how far the bullet came. The pistol mostly goes clean through; the big ones take the lid off, or worse up close. */
+  function openHead(p, at, dir, how) {
+    const U = p.obj.userData; if (!U.src || (U.gashes && U.gashes.length) || !(U.key === 'head' || U.shots) || headJobs.length > 1 || (U.shots || 0) >= 4) return; how = how || {}; const r = Math.random(), close = how.far !== undefined && how.far < 3.2, model = how.model || (how.big ? (r < (close ? .72 : .42) ? 'burst' : r < .94 ? 'split' : 'through') : r < .68 ? 'through' : r < .95 ? 'split' : 'burst'), inv = new THREE.Matrix4().copy(p.obj.matrixWorld).invert();
+    headJobs.push({ p, obj: p.obj, model, at: at.clone().applyMatrix4(inv), dir: dir.clone().transformDirection(inv), big: how.big ? 1 : 0, src: null, gen: null });
+  }
+  function headWork() {
+    const j = headJobs[0]; if (!j) return; const U = j.obj.userData; if (!j.obj.parent || !pieces.some(q => q.obj === j.obj) || (j.src && U.src !== j.src)) { headJobs.shift(); return; } const t0 = performance.now(); if (!j.gen) { j.src = U.src; j.gen = HEADSHOT.work(U.src, j.at, j.dir, j.model, j.big, U.holes); }
+    let r = null; try { do r = j.gen.next(); while (!r.done && performance.now() - t0 < 4); } catch (e) { console.warn('head', e); headJobs.shift(); return; } if (!r.done) return; headJobs.shift(); const w = r.value; U.src = w.src; U.holes = w.holes; U.shots = (U.shots || 0) + 1; U.key = null; U.open = true; if (U.whole) U.whole = null; MONKEY.dress(j.obj); events.push({ headshot: true, obj: j.obj, rim: w.rim, model: j.model });
+  }
+  function shoot(p, at, dir, dmg, how) {
     dmg = dmg || 1; const push = Math.min(5, Math.sqrt(dmg));
     if (!p || !pieces.includes(p)) return null; const part = p.obj, meshes = []; part.updateMatrixWorld(true); part.traverse(o => { if (o.isMesh && o.visible) meshes.push(o); });
     woundRay.set(at.clone().addScaledVector(dir, .6), dir.clone().negate()); woundRay.far = .597; const back = woundRay.intersectObjects(meshes, false).sort((a, b) => a.distance - b.distance)[0], exit = back && back.point.distanceTo(at) > .012 ? back.point.clone() : null;
     const head = p.name === 'head', limb = /^(upper|fore|hand)/.test(p.name); blood += (head ? .5 : limb ? .09 : .2) * dmg;
-    events.push({ shot: p.name, obj: part, at: at.clone(), dir: dir.clone(), exit, head });
+    events.push({ shot: p.name, obj: part, at: at.clone(), dir: dir.clone(), exit, head }); if (head) openHead(p, at, dir, how);
     if (mode === 'stand') { if (head || blood >= .75) toRagdoll(dir); else { const l = dir.clone().multiplyScalar((limb ? .28 : .5) * push).applyQuaternion(yawQ.clone().invert()); bal.v.x += l.x; bal.v.z += l.z; bal.tv.x += l.z * 2.5; bal.tv.z -= l.x * 2.5; } }
     const q = pieces.find(k => k.obj === part) || pieces.find(k => k.name === p.name); if (mode !== 'stand' && q) { const J = dir.clone().multiplyScalar((head ? 5 : 4.2) * push); q.body.wakeUp(); q.body.applyImpulse(new C.Vec3(J.x, J.y + .4, J.z), new C.Vec3(at.x, at.y, at.z)); }
     if (limb && !/^hand/.test(p.name) && part.userData.src) { const inv = new THREE.Matrix4().copy(part.matrixWorld).invert(), y = at.clone().applyMatrix4(inv).y; p.shotAt = (p.shotAt || []).filter(v => Math.abs(v - y) < .07).concat(y); if (p.shotAt.length * dmg >= 3) { const m = p.shotAt.reduce((a, b) => a + b, 0) / p.shotAt.length, n = new V3(0, 1, 0).transformDirection(part.matrixWorld), pl = new THREE.Plane().setFromNormalAndCoplanarPoint(n, new V3(0, m, 0).applyMatrix4(part.matrixWorld)); p.shotAt = []; cut(q ? q.obj : part, pl, dir, 3); } }
@@ -481,6 +492,7 @@ function makeDummy(scene, renderer, phys, opts) {
     if (mode === 'stand') { stand(dt); for (const p of pieces) { p.obj.updateMatrixWorld(true); syncBody(p, dt); } }
   }
   function postStep(dt) {
+    if (headJobs.length) headWork();
     if (later.length) { const s = later.shift(), p = s.obj.userData.piece; if (p && pieces.includes(p)) { s.obj.updateMatrixWorld(true); spill(s.obj, s.pl.applyMatrix4(s.obj.matrixWorld), s.dir); } }
     if (mode === 'stand' || mode === 'gone') return;
     if (dt > 0) for (const p of pieces) if (p.soft) wobble(p, Math.min(dt, .033));

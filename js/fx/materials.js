@@ -40,11 +40,11 @@ FX.DynamicMaterialSystem = class {
         .replace('#include <common>', '#include <common>\nuniform mat4 uFxInv; varying vec3 vFxL;' + (tissue ? ' varying vec2 vFxT;' : ''))
         .replace('#include <project_vertex>', '#include <project_vertex>\nvFxL = (uFxInv * modelMatrix * vec4(transformed, 1.0)).xyz;' + (tissue ? ' vFxT = uv;' : ''));
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec4 uFxA[' + FX.STAIN_MAX + ']; uniform vec4 uFxB[' + FX.STAIN_MAX + ']; uniform vec4 uFxC[' + FX.STAIN_MAX + '];\nuniform int uFxN; uniform float uFxTime, uFxOct, uFxSurf; varying vec3 vFxL;' + (tissue ? ' varying vec2 vFxT;' : '') + '\n' + FX.GLSL_NOISE)
+        .replace('#include <common>', '#include <common>\nuniform vec4 uFxA[' + FX.STAIN_MAX + ']; uniform vec4 uFxB[' + FX.STAIN_MAX + ']; uniform vec4 uFxC[' + FX.STAIN_MAX + '];\nuniform int uFxN; uniform float uFxTime, uFxOct, uFxSurf; varying vec3 vFxL; uniform highp sampler3D uVol; uniform vec3 uVolMin, uVolInv; uniform float uVolOn; float fxHB = 0.;' + (tissue ? ' varying vec2 vFxT;' : '') + '\n' + FX.GLSL_NOISE)
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + (tissue ? FX.TISSUE_GLSL : '') + FX.SURFACE_GLSL);
-      if (tissue) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FX.TISSUE_BUMP);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (tissue ? FX.TISSUE_BUMP : '') + FX.BLOOD_BUMP);
     };
-    m.customProgramCacheKey = () => tissue ? 'fxtissue2' : 'fxsurf4';
+    m.customProgramCacheKey = () => tissue ? 'fxtissue3' : 'fxsurf5';
     this.orig.set(m, orig); this.clones++;
     return m;
   }
@@ -53,6 +53,8 @@ FX.DynamicMaterialSystem = class {
 // per pixel: how much blood / dirt / scuff covers it, then the surface's response
 FX.SURFACE_GLSL = `
 {
+  float th = 0.; if (uVolOn > .5) {                              // how much blood is on this spot (blood.js), and how fresh
+    vec3 vq = (vFxL - uVolMin) * uVolInv; if (vq.x > 0. && vq.y > 0. && vq.z > 0. && vq.x < 1. && vq.y < 1. && vq.z < 1.) th = texture(uVol, vq).r; }
   float mb = 0., md = 0., ms = 0., wet = 0., rim = 0., gash = 0., hole = 0.;
   // fabric wicks (ragged, spreading edge); leather, fur and steel hold a cleaner edge
   bool absorb = uFxSurf < .5 || (uFxSurf > 3.5 && uFxSurf < 6.5);   // cloth, stuffing, felt soak it up; the rest hold a film
@@ -77,8 +79,7 @@ FX.SURFACE_GLSL = `
       m = max(m, step(.86 - .12 * C.w, s) * (1. - smoothstep(1., 1.9, dist)));
     }
     m *= C.z;
-    if (C.x < .5) { float w = exp(-age / (absorb ? 150. : (uFxSurf > 6.5 ? 400. : 220.))); mb = max(mb, m); wet = max(wet, m * w); rim = max(rim, m * (1. - smoothstep(.55, .95, dist)) * smoothstep(.75, 1.0, dist + (n - .5) * .3)); }
-    else if (C.x < 1.5) md = max(md, m * (.55 + .45 * fxN(vFxL * 160.)));
+    if (C.x < 1.5) md = max(md, m * (.55 + .45 * fxN(vFxL * 160.)));
     else if (C.x < 2.5) ms = max(ms, m * exp(-age / 30.));
     else {                                                       // a gash (3) or a stab wound (4): an opening into the flesh
       float open = clamp(1. - dist + (fxN(q * 9.) - .5) * .22, 0., 1.) * smoothstep(0., .12, age + .03);
@@ -87,17 +88,22 @@ FX.SURFACE_GLSL = `
       mb = max(mb, (1. - smoothstep(.8, 1.6, dist)) * .9); wet = max(wet, (1. - smoothstep(.8, 1.6, dist)) * .9);
     }
   }
+  if (th > .012) {
+    float fresh = texture(uVol, (vFxL - uVolMin) * uVolInv).g, n = fxN(vFxL * 210.); if (uFxOct > 1.5) n = n * .6 + fxN(vFxL * 560. + 4.) * .4;
+    float m = absorb ? smoothstep(.045, .30, th + (n - .5) * .17) : smoothstep(.10, .175, th + (n - .5) * .085);   // cloth drinks it and the edge creeps along the threads; hide and steel hold a bead's clean edge
+    rim = m * (1. - smoothstep(.3, .6, th)); mb = max(mb, m); wet = max(wet, m * fresh); fxHB = absorb ? smoothstep(.5, 1., th) * .6 : smoothstep(.07, .62, th);
+  }
   if (mb > 0.) {
-    float w = mb > 0. ? clamp(wet / mb, 0., 1.) : 0.;
-    vec3 bc = mix(vec3(.10, .012, .008), vec3(.27, .006, .005), w);
+    float w = mb > 0. ? clamp(wet / mb, 0., 1.) : 0., deep = smoothstep(.25, .95, th);
+    vec3 bc = mix(vec3(.085, .011, .007), mix(vec3(.30, .0085, .006), vec3(.095, .0016, .002), deep), w);   // thin blood is bright, deep blood nearly black, old blood brown
     float lum = dot(diffuseColor.rgb, vec3(.3, .59, .11));
     if (absorb) {                                  // cloth, stuffing, felt: soaked in, the weave still shows through
-      diffuseColor.rgb = mix(diffuseColor.rgb, bc * (.38 + lum * .55), mb * .95);
+      diffuseColor.rgb = mix(diffuseColor.rgb, bc * mix(.42 + lum * .6, .85, deep), mb * .95);
       diffuseColor.rgb *= 1. - rim * (1. - w) * .35;   // dried blood leaves a darker tide line
-      roughnessFactor = mix(roughnessFactor, mix(.97, .5, w), mb);
+      roughnessFactor = mix(roughnessFactor, mix(.97, mix(.52, .1, smoothstep(.5, .9, th)), w), mb);
     } else if (uFxSurf < 2.5 || uFxSurf > 6.5) {   // leather, fur, a cut face: a film on top
-      diffuseColor.rgb = mix(diffuseColor.rgb, bc, mb * .85);
-      roughnessFactor = mix(roughnessFactor, mix(.6, .14, w), mb);
+      diffuseColor.rgb = mix(diffuseColor.rgb, bc, mb * mix(.86, .97, deep));
+      roughnessFactor = mix(roughnessFactor, mix(.62, .07, w), mb);
     } else {                                       // steel: the film hides the metal
       diffuseColor.rgb = mix(diffuseColor.rgb, bc * .7, mb * .95);
       metalnessFactor = mix(metalnessFactor, .05, mb * .92);
@@ -120,10 +126,10 @@ FX.ClothingMaterialController = class {
   constructor(renderer) {
     const M = MONKEY.materials(renderer);
     // 0 fabric · 1 leather · 2 fur · 3 metal · 4 stuffing · 5 glossy (eyes, teeth) · 6 felt · 7 cut flesh
-    this.map = new Map([[M.quilt, 0], [M.leather, 1], [M.fur, 2], [M.steel, 3], [M.iron, 3], [M.stuffing, 4], [M.innards, 7], [M.cloth, 0], [M.strap, 1], [M.pelt, 2], [M.steelb, 3], [M.gloss, 5],
+    this.map = new Map([[M.quilt, 0], [M.leather, 1], [M.fur, 2], [M.steel, 3], [M.iron, 3], [M.stuffing, 4], [M.innards, 7], [M.gore, 8], [M.cloth, 0], [M.strap, 1], [M.pelt, 2], [M.steelb, 3], [M.gloss, 5],
       [M.eye, 5], [M.pupil, 5], [M.tooth, 5], [M.tongue, 5], [M.mouth, 5], [M.felt, 6], [M.feltDark, 6], [M.cord, 6], [M.bandB, 0], [M.bandR, 0], [M.bandO, 0]]);
     // how each surface takes a mark: radius multiplier (cloth wicks), and whether wet blood rubs off it onto others
-    this.resp = { 0: { r: 1.25, transfer: .6 }, 1: { r: .85, transfer: 1 }, 2: { r: .95, transfer: .9 }, 3: { r: .8, transfer: 1 }, 4: { r: 1.4, transfer: .5 }, 7: { r: 1, transfer: 1 }, 5: { r: .8, transfer: 1 }, 6: { r: 1.15, transfer: .6 } };
+    this.resp = { 0: { r: 1.25, transfer: .6 }, 1: { r: .85, transfer: 1 }, 2: { r: .95, transfer: .9 }, 3: { r: .8, transfer: 1 }, 4: { r: 1.4, transfer: .5 }, 7: { r: 1, transfer: 1 }, 8: { r: 1, transfer: 1 }, 5: { r: .8, transfer: 1 }, 6: { r: 1.15, transfer: .6 } };
   }
   surfOf(m) {
     if (this.map.has(m)) return this.map.get(m);
@@ -139,7 +145,7 @@ FX.SurfaceEffectController = class {
   constructor(group, dms, clothing, Q, info) {
     this.group = group; this.dms = dms; this.clothing = clothing; this.Q = Q; this.info = info || {};
     const S = FX.STAIN_MAX, v4 = () => Array.from({ length: S }, () => new THREE.Vector4());
-    this.U = { uFxInv: { value: new THREE.Matrix4() }, uFxA: { value: v4() }, uFxB: { value: v4() }, uFxC: { value: v4() }, uFxN: { value: 0 } };
+    this.U = { uFxInv: { value: new THREE.Matrix4() }, uFxA: { value: v4() }, uFxB: { value: v4() }, uFxC: { value: v4() }, uFxN: { value: 0 }, uVol: { value: FX.noBlood() }, uVolMin: { value: new THREE.Vector3() }, uVolInv: { value: new THREE.Vector3(1, 1, 1) }, uVolOn: { value: 0 } }; this.vol = null;
     this.stains = []; this.clones = new Map(); this.meshes = [];
     this.adopt(group);
     this.update();
@@ -157,11 +163,21 @@ FX.SurfaceEffectController = class {
     });
   }
   update() { this.group.updateMatrixWorld(); this.U.uFxInv.value.copy(this.group.matrixWorld).invert(); }
+  hold(v) { if (this.vol) this.vol.dispose(); this.vol = v; this.U.uVol.value = v.tex; this.U.uVolMin.value.copy(v.min); this.U.uVolInv.value.set(1 / v.size.x, 1 / v.size.y, 1 / v.size.z); this.U.uVolOn.value = 1; }
+  // the blood on this part (made the first time there is any)
+  volume() { if (!this.vol) this.hold(new FX.BloodVolume(this.group.userData.box || SLICER.localBox(this.group), this.Q.voxels)); return this.vol; }
+  /* a splash of blood: a ragged middle, drawn out the way it was going, and droplets thrown round it */
+  splash(at, dir, r, much, spat) {
+    const v = this.volume(), p = this.sp || (this.sp = new THREE.Vector3()), l = dir ? Math.min(2.4, dir.length()) : 0, R = (a, b) => a + Math.random() * (b - a), n = 3 + Math.round(r * 90); r = Math.min(r, .09); v.dab(at, r * .62, .5 * much, .9);
+    for (let i = 0; i < n; i++) { const k = R(.25, .9); p.set(R(-1, 1), R(-1, 1), R(-1, 1)).multiplyScalar(r * k).add(at); if (l > .05) p.addScaledVector(dir, r * R(-.2, 1) * (.4 + .6 * Math.random())); v.dab(p, r * R(.18, .5) * (1.15 - k * .5), R(.25, .6) * much, .85); }
+    for (let i = 0; i < spat * 9; i++) { p.set(R(-1, 1), R(-1, 1), R(-1, 1)).normalize().multiplyScalar(r * R(1, 1.9)).add(at); if (l > .05) p.addScaledVector(dir, r * R(0, 1.4)); v.dab(p, R(.0022, .0058), R(.4, .8), .7); }
+  }
   toLocal(p, out) { return out.copy(p).applyMatrix4(this.U.uFxInv.value); }
   // the surface type under a world point (the nearest mesh's material), for the right radius
   /* Add a mark. local: point in the group's frame; dir: the strike's direction along the surface (local, its length
      is how far the mark stretches: 0 round, 2 three times as long); r: radius (m); kind 0 blood, 1 dirt, 2 scuff. */
   add(local, dir, r, kind, strength, spatter, surf) {
+    if (kind === 0) { this.splash(local, dir, surf === undefined ? r : r * this.clothing.response(surf).r, strength, spatter || 0); return null; }
     const now = this.dms.G.uFxTime.value, cap = this.Q.stains;
     if (surf !== undefined) r *= this.clothing.response(surf).r;
     // land on top of a mark of the same kind close by: grow it instead of adding another
@@ -196,15 +212,14 @@ FX.SurfaceEffectController = class {
   }
   // how wet with blood the surface is at a local point (0..1), for rubbing it off onto the floor or a hand
   wetAt(local) {
-    const now = this.dms.G.uFxTime.value; let w = 0;
-    for (const s of this.stains) if (s.kind === 0) { const d = s.c.distanceTo(local) / s.r; if (d < 1.1) w = Math.max(w, s.str * Math.exp(-(now - s.birth) / 30) * (1 - d / 1.1)); }
-    return w;
+    return this.vol ? this.vol.wet(local) : 0;
   }
-  copyFrom(other) { this.stains = other.stains.map(s => Object.assign({}, s, { c: s.c.clone(), dir: s.dir.clone() })); this.upload(); }
-  clear() { this.stains.length = 0; this.upload(); }
+  copyFrom(other) { this.stains = other.stains.map(s => Object.assign({}, s, { c: s.c.clone(), dir: s.dir.clone() })); this.upload(); if (other.vol) this.hold(other.vol.clone()); }
+  clear() { this.stains.length = 0; this.upload(); if (this.vol) this.vol.clear(); }
   setCap() { while (this.stains.length > this.Q.stains) this.stains.shift(); this.upload(); }
   // give the meshes their original materials back and free the clones
   dispose(restore) {
+    if (this.vol) { this.vol.dispose(); this.vol = null; this.U.uVol.value = FX.noBlood(); this.U.uVolOn.value = 0; }
     if (restore) this.group.traverse(o => { if (o.isMesh) o.material = this.dms.origOf(o.material); });
     for (const c of this.clones.values()) c.dispose();
     this.clones.clear();
@@ -257,4 +272,12 @@ FX.TISSUE_BUMP = `
   vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); float hx = dFdx(fxH0), hy = dFdy(fxH0);
   vec3 gx = cross(sy, normal), gy = cross(normal, sx); float det = dot(sx, gx);
   normal = normalize(abs(det) * normal - sign(det) * (hx * gx + hy * gy) * .0011);
+}`;
+
+// blood stands up off the surface: its edge catches the light
+FX.BLOOD_BUMP = `
+if (fxHB > .001) {
+  vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); float hx = clamp(dFdx(fxHB), -.5, .5), hy = clamp(dFdy(fxHB), -.5, .5);
+  vec3 gx = cross(sy, normal), gy = cross(normal, sx); float det = dot(sx, gx);
+  normal = normalize(abs(det) * normal - sign(det) * (hx * gx + hy * gy) * .0021);
 }`;

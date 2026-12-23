@@ -15,6 +15,7 @@
  "js/avatar.js",
  "js/phys.js",
  "js/sword.js",
+ "js/headshot.js",
  "js/dummy.js",
  "js/props.js",
  "js/gun.js",
@@ -32,6 +33,7 @@
  "js/fx/materials.js",
  "js/fx/particles.js",
  "js/fx/environment.js",
+ "js/fx/blood.js",
  "js/fx/character.js",
  "js/fx/fx.js"
 ]

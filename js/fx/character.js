@@ -37,16 +37,19 @@ FX.CharacterEffectController = class {
     let ld = null;
     if (worldDir) { ld = this.tmpW.copy(worldDir).transformDirection(c.U.uFxInv.value).multiplyScalar(worldDir.length()); }
     const surf = mesh ? this.clothing.surfOf(this.dms.origOf(mesh.material)) : undefined;
-    return c.add(lp, ld, r, kind, strength, spatter, surf);
+    const s = c.add(lp, ld, r, kind, strength, spatter, surf);
+    if (kind === 0 && this.runners && r > .012 && strength > .6 && Math.random() < .18 + r * 9) this.runners.start(group, point, this.tmpW.copy(this.outward(group, point)), .25 + r * 11);   // enough of it, and it starts to run
+    return s;
   }
+  outward(group, point) { const b = group.userData.box, v = this.tmpO || (this.tmpO = new THREE.Vector3()), c = this.ctrls.get(group); if (b) { b.getCenter(v); c.toLocal(point, this.tmpV); v.set(this.tmpV.x - v.x, (this.tmpV.y - v.y) * .4, this.tmpV.z - v.z); if (v.lengthSq() < 1e-8) v.set(0, 0, 1); v.normalize().transformDirection(group.matrixWorld); } else v.set(0, 1, 0); return v; }
   wetAt(group, point) { const c = this.ctrls.get(group); return c ? c.wetAt(c.toLocal(point, this.tmpV)) : 0; }
   clear(tag) { for (const c of this.ctrls.values()) if (!tag || c.info.tag === tag) c.clear(); }
   setQuality(Q) { this.Q = Q; for (const c of this.ctrls.values()) { c.Q = Q; c.setCap(); } }
-  // once a frame: frames up to date; forget groups that left the scene
-  update() {
+  // once a frame: frames up to date; forget groups that left the scene. New blood goes to the graphics card; old blood dries
+  update(renderer, dt) {
     for (const [g, c] of this.ctrls) {
       if (!g.parent) { c.dispose(false); this.ctrls.delete(g); continue; }
-      c.update();
+      c.update(); const v = c.vol; if (v && v.any) { v.t += dt || 0; if (v.t > 6) { v.t = Math.random(); v.dry(); } v.wait = (v.wait || 0) - (dt || 0); if (v.dirty && v.wait <= 0 && g.visible) { v.wait = .04; v.send(renderer); } }
     }
   }
   // the moving surfaces particles can hit
@@ -89,7 +92,7 @@ FX.RagdollEffectIntegration = class {
       if (cc) for (let k = 0; k < 2; k++) cc.add(c.clone().addScaledVector(new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5), size * .5), null, size * FX.rand(.3, .5), 0, FX.rand(.35, .55), .8, 7);
       if (cc && size > .03) cc.add(c.clone().addScaledVector(nrm, -size * .1), null, size * FX.rand(.68, .8), 0, 1, .8, 0);   // and it soaks back into the cloth round the edge
       const E = this.pool.acquire(true); if (!E) return;
-      E.jet = 0; E.obj = obj; E.body = ev.bodies ? ev.bodies[k] : null; E.lp.copy(c); E.ln.copy(nrm); E.size = size;
+      E.rim = null; E.jet = 0; E.obj = obj; E.body = ev.bodies ? ev.bodies[k] : null; E.lp.copy(c); E.ln.copy(nrm); E.size = size;
       E.age = 0; E.life = FX.rand(3, 6) * Math.min(1.4, .6 + size * 6); E.tau = FX.rand(.6, 1.4); E.rate0 = FX.rand(90, 170) * Math.min(1.5, .5 + size * 8); E.acc = 0; E.phase = Math.random() * 6; E.run = FX.rand(.05, .25);
     });
   }
@@ -110,7 +113,7 @@ FX.RagdollEffectIntegration = class {
       E.rate0 = Math.max(E.rate0 * Math.exp(-E.age / E.tau), rate); E.life = Math.max(E.life - E.age, life); E.age = 0; E.lp.lerp(lp, .5); E.size = Math.max(E.size, size); return E;
     }
     const E = this.pool.acquire(true); if (!E) return null;
-    E.jet = 0; E.obj = obj; E.body = body || null; E.lp.copy(lp); E.ln.copy(ln); E.size = size;
+    E.rim = null; E.jet = 0; E.obj = obj; E.body = body || null; E.lp.copy(lp); E.ln.copy(ln); E.size = size;
     E.age = 0; E.life = life; E.tau = life * .45; E.rate0 = rate; E.acc = 0; E.phase = Math.random() * 6; E.run = FX.rand(.05, .2);
     return E;
   }
@@ -146,15 +149,18 @@ FX.RagdollEffectIntegration = class {
         this.ps.spawn('blood', low, { count: 1, min: 1, noLod: true, dir: t.down.set(0, -1, 0), spread: .25, speed: [0, .15], size: [.0028, .0048], sizeK: 1, inherit: t.v, colors: this.pal.blood });
       }
       // blood running from the cut face, downhill as the piece lies now
+      // lying on something: it seeps straight out into it, and the pool grows for as long as it bleeds
+      E.seep = (E.seep || 0) - dt; const RN = this.ch.runners; if (RN && E.seep <= 0) { E.seep = .11; let q = t.p; if (E.rim) { const o = E.rim[Math.random() * E.rim.length | 0]; q = (this.sq || (this.sq = new THREE.Vector3())).copy(o.p).applyMatrix4(E.obj.matrixWorld); }
+        const v = E.body ? E.body.velocity.length() : 0; if (v < 1.2) { const h = RN.world.sphereCast(q, t.w.set(0, -.13, 0), .002); if (h && h.n.y > .8) RN.sheets.pour(h.pos.clone().addScaledVector(h.n, -.002), .11 * 9500 * Math.min(1.7, .35 + E.size * 11) * Math.exp(-E.age / (E.tau * 1.3)) * RN.amount, .018 + .012 * Math.random(), h.n, null, h.mat); } }
       E.run -= dt;
       if (E.run <= 0 && E.age < E.life * .8) {
-        E.run = FX.rand(.18, .4);
+        E.run = E.rim ? FX.rand(.05, .16) : FX.rand(.14, .34);
         t.down.set(0, -1, 0);
         const along = t.down.addScaledVector(t.n, -t.down.dot(t.n));   // down, along the surface
         if (along.lengthSq() > .02) {
           along.normalize();
           const at = t.r.copy(t.p).addScaledVector(along, E.size * FX.rand(.5, 1.1)).addScaledVector(t.n, -.012);
-          this.ch.mark(E.obj, at, along.clone().multiplyScalar(FX.rand(1, 2.4)), FX.rand(.018, .035), 0, .9, 0);
+          const R = this.ch.runners, k = Math.exp(-E.age / (E.tau * 1.6)); if (R) { if (E.rim) { let b = null, s = -9; for (let q = 0; q < 5; q++) { const o = E.rim[Math.random() * E.rim.length | 0], y = -t.w.copy(o.n).transformDirection(E.obj.matrixWorld).y * .2 - at.copy(o.p).applyMatrix4(E.obj.matrixWorld).y * 4; if (y > s) { s = y; b = o; } } if (b) R.start(E.obj, at.copy(b.p).applyMatrix4(E.obj.matrixWorld), t.w.copy(b.n).transformDirection(E.obj.matrixWorld), FX.rand(.5, 1.5) * (.35 + .65 * k)); } else R.start(E.obj, at.addScaledVector(t.n, .012), t.w.copy(t.n), FX.rand(.35, 1.1) * (.35 + .65 * k)); }
         }
       }
     }

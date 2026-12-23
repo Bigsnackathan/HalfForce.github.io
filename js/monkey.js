@@ -48,6 +48,7 @@ const MONKEY = (() => {
       strap: std({ map: tex('leather_col', 1), normalMap: tex('leather_nrm'), roughnessMap: tex('leather_rgh'), roughness: .85, vertexColors: true }),
       steelb: std({ roughness: .34, metalness: .85, envMapIntensity: 1, vertexColors: true }),
       gloss: std({ roughness: .16, vertexColors: true, envMapIntensity: .9 }),
+      gore: std({ roughness: .36, vertexColors: true, envMapIntensity: .28 }),   // the walls of a shot wound (headshot.js)
       innards: std({ roughness: .3, vertexColors: true, envMapIntensity: .8 }),   // everything under the skin, and every cut face
       stuffing: std({ map: stuffT, roughness: 1, color: 0xffffff }),
     };
@@ -151,7 +152,7 @@ const MONKEY = (() => {
         if (key) { for (const [, g] of sets) g.userData.shared = true; drawnCache.set(key, sets); }
       }
       for (const [mat, g] of sets) {
-        const m = new THREE.Mesh(g, M[mat]); m.castShadow = mat !== 'innards' || !!U.view; m.receiveShadow = true; m.userData.render = true; m.userData.mat = mat; m.raycast = rayRuns;
+        const m = new THREE.Mesh(g, M[mat]); m.castShadow = (mat !== 'innards' && mat !== 'gore') || !!U.view; m.receiveShadow = true; m.userData.render = true; m.userData.mat = mat; m.raycast = rayRuns;
         if (U.layerMask !== undefined) m.layers.mask = U.layerMask;
         sg.obj.add(m);
       }

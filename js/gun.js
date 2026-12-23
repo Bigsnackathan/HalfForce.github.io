@@ -276,7 +276,7 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
   for (const o of [slugI, streakI]) { o.frustumCulled = false; for (let i = 0; i < SHOTS; i++) o.setMatrixAt(i, NIL); scene.add(o); }
   let foes = null;   // (who else a bullet can meet: party.js)
   function ghost(p, d) { if (shots.length >= SHOTS) shots.shift(); shots.push({ p: p.clone(), d: d.clone(), v: SPEED, dmg: 0, far: 0, hits: 9, gone: 0, skip: null, ghost: true }); puff(p, d, 1); }   // somebody else's: it flies, and marks the walls
-  function launch(p, d, dmg, v) { out({ kind: 'launch', pos: p, dir: d }); if (shots.length >= SHOTS) shots.shift(); shots.push({ p: p.clone(), d: d.clone(), v: v || SPEED, dmg: (dmg || 1) * POW.dmg, far: 0, hits: 0, gone: 0, skip: null }); }
+  function launch(p, d, dmg, v) { out({ kind: 'launch', pos: p, dir: d }); if (shots.length >= SHOTS) shots.shift(); shots.push({ p: p.clone(), d: d.clone(), v: v || SPEED, dmg: (dmg || 1) * POW.dmg, big: other() && !(kind && kind.pellets), far: 0, hits: 0, gone: 0, skip: null }); }
   // the first thing along a stretch of the flight: the yard, a loose thing, or the dummy
   function first(s, L) {
     let best = null; const w = world.sphereCast(s.p, s.d.clone().multiplyScalar(L), .004); if (w) best = { t: Math.max(0, w.t) * L, pos: w.pos, n: w.n, mat: w.mat, what: 'world' }; ray.set(s.p, s.d); ray.near = 0; const near = (o, r) => { v0.copy(o.position).sub(s.p); const a = clamp(v0.dot(s.d), 0, L); return v0.addScaledVector(s.d, -a).length() < r; };
@@ -288,7 +288,7 @@ function makeGun(scene, phys, world, dummy, props, avatar, out) {
       for (let k = 0; k < 4 && L > 0 && !s.gone; k++) { const h = first(s, L); if (!h) { s.p.addScaledVector(s.d, L); s.far += L; break; }
         s.far += h.t; L -= h.t; s.p.copy(h.pos).addScaledVector(s.d, .004);
         if (h.what === 'foe') { out({ kind: 'foe', ref: h.ref, pos: h.pos, dir: s.d.clone(), dmg: s.dmg }); s.hits++; if (s.hits < 3) { s.v *= .62; s.dmg *= .6; s.skip = h.key; } else s.gone = 1e-4; }
-        else if (h.what === 'dummy') { const r = dummy.shoot(h.ref, h.pos, s.d, s.dmg); out({ kind: 'flesh', pos: h.pos, part: h.ref.name }); s.hits++; if (r && r.exit && s.hits < 3) { s.p.copy(r.exit).addScaledVector(s.d, .006); s.v *= .62; s.skip = h.ref; s.d.x += rnd(-.03, .03); s.d.y += rnd(-.03, .03); s.d.normalize(); } else s.gone = 1e-4; }
+        else if (h.what === 'dummy') { const r = dummy.shoot(h.ref, h.pos, s.d, s.dmg, { big: s.big, far: s.far }); out({ kind: 'flesh', pos: h.pos, part: h.ref.name }); s.hits++; if (r && r.exit && s.hits < 3) { s.p.copy(r.exit).addScaledVector(s.d, .006); s.v *= .62; s.skip = h.ref; s.d.x += rnd(-.03, .03); s.d.y += rnd(-.03, .03); s.d.normalize(); } else s.gone = 1e-4; }
         else if (h.what === 'prop') { const b = h.ref.body, J = s.d.clone().multiplyScalar(2.4 * s.v / SPEED * Math.min(4, Math.sqrt(s.dmg))); b.wakeUp(); b.applyImpulse(new C.Vec3(J.x, J.y, J.z), new C.Vec3(h.pos.x, h.pos.y, h.pos.z)); out({ kind: 'hit', pos: h.pos, n: h.n, mat: h.ref.mat, loose: true, dir: s.d.clone() }); s.gone = 1e-4; }
         else { out({ kind: 'hit', pos: h.pos, n: h.n, mat: h.mat, dir: s.d.clone() }); const c = s.d.dot(h.n); if ((h.mat === 'stone' || h.mat === 'concrete' || h.mat === 'metal') && c > -.34 && !s.bounced) { s.bounced = true; s.d.addScaledVector(h.n, -2 * c).normalize(); s.p.copy(h.pos).addScaledVector(h.n, .01); s.v *= .5; } else s.gone = 1e-4; }
       }

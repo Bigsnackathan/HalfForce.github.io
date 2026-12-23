@@ -1,6 +1,6 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.22.0';
+  const VERSION = '0.23.0';
   const TEST = DEV && location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
@@ -590,6 +590,7 @@
     try {
       rip.warm(); const pl = (n, y) => { const p = dummy.pieces.find(p => p.name === n); if (!p) return; p.obj.updateMatrixWorld(true); dummy.cut(p.obj, new THREE.Plane().setFromNormalAndCoplanarPoint(new V3(.1, 1, 0).normalize().transformDirection(p.obj.matrixWorld), new V3(0, y, 0).applyMatrix4(p.obj.matrixWorld)), new V3(1, 0, 0), 6); };
       for (const [n, y] of [['torsoL', .02], ['upperR', .14], ['head', .03]]) { pl(n, y); frame(1 / 60); frame(1 / 60); frame(1 / 60); }
+      for (const m of ['through', 'split', 'burst']) { dummy.reset(); const p = dummy.pieces.find(p => p.name === 'head'); p.obj.updateMatrixWorld(true); dummy.shoot(p, new V3(0, .03, -.14).applyMatrix4(p.obj.matrixWorld), new V3(0, 0, 1).transformDirection(p.obj.matrixWorld), 1, { big: true, model: m }); for (let i = 0; i < 30; i++) frame(1 / 60); }
       const at = camera.position.clone(), q = camera.quaternion.clone(); camera.position.set(0, 1, -1.4); camera.lookAt(0, .5, .9); renderer.render(scene, camera); camera.position.copy(at); camera.quaternion.copy(q);
     } catch (e) { console.warn('warm-up', e); }
     dummy.reset(); dummy.events.length = 0; rip.clear(); fx.cleanBodies(); fx.ps.clear(); fx.env.clear(); slow = 0;
@@ -688,6 +689,7 @@
       else if (ev.cut) { fx.emit(Object.assign({ type: 'cut' }, ev)); cutFX(); buzzAll(1, 80); sliceFX(ev); }
       else if (ev.spill) fx.emit(Object.assign({ type: 'spill' }, ev));
       else if (ev.wound) { fx.emit(Object.assign({ type: 'wound' }, ev)); if (ev.kind === 'slash') { cutFX(.55); buzzAll(.8, 50); } else buzzAll(.25, 20); }
+      else if (ev.headshot) fx.emit(Object.assign({ type: 'headshot' }, ev));
       else if (ev.shot) fx.emit(Object.assign({ type: 'shot' }, ev));
       else if (ev.stab) { fx.emit(Object.assign({ type: 'stab' }, ev)); cutFX(.7); buzzAll(1, 90); }
       else if (ev.unstab) { fx.emit(Object.assign({ type: 'unstab' }, ev)); buzzAll(.6, 60); }
