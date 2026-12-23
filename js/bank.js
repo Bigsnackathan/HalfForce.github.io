@@ -42,7 +42,7 @@ const BANK = (() => {
     await honest(); for (const f of subs) f(S);
   }
   /* The owner's things count only with his signature on them: a certificate, which is the gift they came in. */
-  async function honest() { if (OWNER.has) return; const ok = new Set(), good = []; for (const c of S.certs) { const p = await OWNER.open(c); if (p) { good.push(c); if (p.i) ok.add(p.i); } } S.certs = good; let bad = 0; for (const id in S.guns) if (!ok.has(id)) { delete S.guns[id]; bad++; } for (const d of ARMS.LIST) if (d.tier === 5 && S.arms[d.id] && !ok.has(d.id)) { delete S.arms[d.id]; bad++; } if (!S.arms[S.arm]) S.arm = 'longsword'; if (S.gun && !S.guns[S.gun]) S.gun = null; if (bad) { news = news || 'unsigned'; save(); } }
+  async function honest() { if (OWNER.has) return; const ok = new Set(), good = []; for (const c of S.certs) { const p = await OWNER.open(c); if (p) { good.push(c); if (p.i) ok.add(p.i); } } S.certs = good; let bad = 0; for (const id in S.guns) if (!ok.has(id)) { delete S.guns[id]; bad++; } for (const d of ARMS.LIST) if (d.tier === 5 && S.arms[d.id] && !ok.has(d.id)) { delete S.arms[d.id]; bad++; } if (!S.arms[S.arm]) S.arm = 'longsword'; if (S.gun && !ARSENAL.has(S, S.gun)) S.gun = null; if (bad) { news = news || 'unsigned'; save(); } }
 
   // the coins, drawn on a 100 x 100 field
   function coin(g, kind, x, y, s) {

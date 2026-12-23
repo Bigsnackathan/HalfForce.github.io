@@ -59,6 +59,10 @@ bullets, fists and thrown furniture hurt, and you can pick each other up and thr
   everyone): there is no host and no server of ours. Room set-up messages are encrypted with a key made from the code.
 - `js/party.js` is the other players: thirty updates a second each way, drawn a moment behind so they stay smooth; hits, deaths,
   scores, shared loose objects. Every message is checked before it's believed; the owner proves himself by signature.
+- `js/revolver.js` is the Long Six, a long-barrelled revolver everyone has (Menu, Arms, tap to change guns). Six chambers,
+  each empty, live or spent; the trigger turns the cylinder and fires whatever comes under the hammer. **R** (A / X in VR)
+  swings the cylinder out and snaps it in, **C** (B / Y) spins it, a click (or rounds held behind it) loads one at a time,
+  and the empties fall out when the muzzle points up. Held straight up for over a second, the live rounds fall too.
 - `js/voice.js` is voice chat: off until you switch it on (the button on the first page, the Play page, or **B**), and the
   microphone is open only while you're in a room. Open mic or hold B to talk; anyone can be silenced with the loudspeaker by
   their name. Voices come from each monkey's mouth in 3D, get quieter and duller with distance or when he turns away, are

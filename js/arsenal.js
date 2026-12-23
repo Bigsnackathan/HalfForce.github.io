@@ -6,7 +6,7 @@
 const ARSENAL = (() => {
   const V3 = THREE.Vector3, RAKE = .31; let M = null;
   const lin = h => new THREE.Color(h).convertSRGBToLinear();
-  function mats() { if (M) return M; const std = (c, m, r, e, k) => new THREE.MeshStandardMaterial(Object.assign({ color: lin(c), metalness: m, roughness: r, envMapIntensity: 1 }, e ? { emissive: lin(e), emissiveIntensity: k || 1 } : {})); return M = { gold: std(0xe9b04a, 1, .24), dark: std(0x17181b, .75, .38), black: std(0x0b0b0c, .3, .7), steel: std(0x9aa0a6, .95, .26), red: std(0x7a1218, .15, .45), wood: std(0x5a2d16, .05, .42), ivory: std(0xeee2c6, .02, .4), ruby: std(0xd01020, .1, .1, 0x8a0410, 1.2), glow: std(0xffd77a, 0, .4, 0xffa51e, 1.8), violet: std(0xb06cff, 0, .4, 0x8a2cff, 1.8), scope: Object.assign(std(0x17181b, .75, .38), { side: THREE.DoubleSide }), glass: Object.assign(std(0x7a4ad0, .2, .05, 0x3a10a0, .5), { transparent: true, opacity: .16, depthWrite: false }), void: new THREE.MeshBasicMaterial({ color: 0x020202 }) }; }
+  function mats() { if (M) return M; const std = (c, m, r, e, k) => new THREE.MeshStandardMaterial(Object.assign({ color: lin(c), metalness: m, roughness: r, envMapIntensity: 1 }, e ? { emissive: lin(e), emissiveIntensity: k || 1 } : {})); return M = { gold: std(0xe9b04a, 1, .24), dark: std(0x17181b, .75, .38), black: std(0x0b0b0c, .3, .7), steel: std(0x9aa0a6, .95, .26), red: std(0x7a1218, .15, .45), wood: std(0x5a2d16, .05, .42), ivory: std(0xeee2c6, .02, .4), ruby: std(0xd01020, .1, .1, 0x8a0410, 1.2), glow: std(0xffd77a, 0, .4, 0xffa51e, 1.8), violet: std(0xb06cff, 0, .4, 0x8a2cff, 1.8), scope: Object.assign(std(0x17181b, .75, .38), { side: THREE.DoubleSide }), glass: Object.assign(std(0x7a4ad0, .2, .05, 0x3a10a0, .5), { transparent: true, opacity: .16, depthWrite: false }), blued: std(0x465264, .9, .33), walnut: std(0x6a3517, .05, .38), brass: std(0xd9a441, .95, .26), lead: std(0xb88a62, .8, .38), bead: std(0xf4ecd8, 0, .4), void: new THREE.MeshBasicMaterial({ color: 0x020202 }) }; }
   // a side profile [forward, up] given a width, with planed edges
   function slab(pts, w, bev, holes) { const S = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1]))); for (const h of holes || []) S.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1])))); bev = bev === undefined ? .0015 : bev; const g = new THREE.ExtrudeGeometry(S, { depth: w - bev * 2, bevelEnabled: bev > 0, bevelThickness: bev, bevelSize: bev, bevelOffset: -bev, bevelSegments: bev > .003 ? 4 : 1, curveSegments: 10 }); g.translate(0, 0, -(w / 2 - bev)); g.rotateY(Math.PI / 2); return g; }
   const mesh = (g, m, par, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x || 0, y || 0, z || 0); o.castShadow = o.receiveShadow = true; par.add(o); return o; };
@@ -20,6 +20,8 @@ const ARSENAL = (() => {
   const scroll = (o, m, f0, f1, u, x, n) => { for (let i = 0; i < n; i++) { const f = f0 + (f1 - f0) * (i + .5) / n, t = mesh(new THREE.TorusGeometry((f1 - f0) / n * .34, .0011, 5, 16, 4.6), m, o, x, u + (i % 2 ? .0022 : -.0022), -f); t.rotation.set(0, Math.PI / 2, i % 2 ? 2.6 : -.5); } };
 
   const LIST = [
+    // everybody's: the revolver (revolver.js)
+    { id: 'longsix', name: 'The Long Six', wheel: true, free: true, kick: 1.75, dmg: 1.9, speed: 160, muzzle: [0, REVOLVER.BORE, -REVOLVER.MUZZLE], sight: .0962, loud: .74, note: 'six shots, long barrel' },
     { id: 'gilded', name: 'Gilded HF-9', pistol: true, auto: true, kick: .55, dmg: 2, note: 'fully automatic, never empty' },
     { id: 'decree', name: 'The Royal Decree', auto: true, rate: 11, spread: .012, kick: .42, dmg: 1.6, fore: [0, .036, -.215], muzzle: [0, .064, -.487], port: [.017, .068, -.075], sight: .1045, loud: .95, note: 'rifle, fully automatic', build(o) {
       grip(o, M.black, M.ivory); guardLoop(o, M.gold);
@@ -48,6 +50,7 @@ const ARSENAL = (() => {
   ];
   const by = {}; for (const d of LIST) by[d.id] = d;
   // the model, one mesh to each material (the gilded pistol is the pistol itself, in gold: gun.js)
-  function model(id) { mats(); const d = by[id], g = new THREE.Group(); if (d.build) { d.build(g); MONKEY.bake(g); } return g; }
-  return { LIST, by, model, get M() { return mats(); } };
+  function model(id) { mats(); if (by[id].wheel) return REVOLVER.model({ slab, mesh, tube, hoop, grip, M }).root; const d = by[id], g = new THREE.Group(); if (d.build) { d.build(g); MONKEY.bake(g); } return g; }
+  const has = (S, id) => !!by[id] && (!!by[id].free || !!S.guns[id]);
+  return { LIST, by, model, has, get M() { return mats(); } };
 })();
