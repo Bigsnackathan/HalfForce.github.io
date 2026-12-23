@@ -6,7 +6,7 @@ const BANK = (() => {
   const FRESH = () => ({
     o: 0, k: 0, arms: { longsword: 1 }, arm: 'longsword', carry: 'right', sidearm: true, guns: {}, gun: null, cheat: { size: 1, dmg: 1, speed: 1, jump: 1, moon: false, fly: false, endless: false, rapid: false, slow: false }, wear: {}, on: { hat: null, face: null, neck: null, back: null },
     certs: [], friends: [], me: null, name: 'Gambo', fur: 0, cloth: 0, downs: 0, kills: 0,
-    set: { vol: 8, blood: 1, slow: true, turn: 0, buzz: true, shade: true, tag: true, fresh: 0, mic: false, ptt: false, voice: 6 },
+    set: { vol: 8, blood: 1, slow: true, turn: 0, buzz: true, shade: true, tag: true, fresh: 0, mic: false, ptt: false, voice: 6, look: 5 },
   });
   /* The two purses are kept apart from everything else (vault.js) and balanced against what came in and went out. They
      can be read as S.o and S.k but only this file can change them. */

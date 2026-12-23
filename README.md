@@ -63,7 +63,7 @@ bullets, fists and thrown furniture hurt, and you can pick each other up and thr
   each empty, live or spent; the trigger turns the cylinder and fires whatever comes under the hammer. **R** (A / X in VR)
   swings the cylinder out and snaps it in, **C** (B / Y) spins it, a click (or rounds held behind it) loads one at a time,
   and the empties fall out when the muzzle points up. Held straight up for over a second, the live rounds fall too.
-- `js/voice.js` is voice chat: off until you switch it on (the button on the first page, the Play page, or **B**), and the
+- `js/voice.js` is voice chat: off until you switch it on (the menu's Play page, or **B**), and the
   microphone is open only while you're in a room. Open mic or hold B to talk; anyone can be silenced with the loudspeaker by
   their name. Voices come from each monkey's mouth in 3D, get quieter and duller with distance or when he turns away, are
   muffled by walls, and echo the way the place around you would (rays measure how far the walls are, what they're made of
@@ -131,6 +131,11 @@ out as pieces of their own, a wet blade drips and throws blood off in fast swing
 until it drops (an arm cut most of the way through drops it at once).
 
 ## Controls
+- **Phone or tablet** (pad.js): a stick under the left thumb (to the rim: run), drag on the right to look, and buttons for
+  punch / swing / shoot (drag it to aim), jump, grab / throw, shove / use, pull, aim, reload, sword and gun. They change with
+  what you hold. The picture softens itself if the phone is slow.
+- **The start screen** is one button. In a headset it goes straight into VR; on a computer with a headset, VR is on the menu's
+  **Controls** page, which also lists every control for what you're playing on.
 - **Desktop:** click to look · WASD move · Shift run · Space jump · V third person
 - **Desktop (training):** F draw / sheathe · click swing, or punch with empty hands · M menu · E shove, or use a gate or a counter · R reset the dummy
 - **VR:** push off the ground and walls with your hands · right stick snap turn · grip/trigger close the hands · grip over the right shoulder draws the sword · X resets the dummy

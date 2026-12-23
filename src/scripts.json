@@ -23,6 +23,7 @@
  "js/market.js",
  "js/net.js",
  "js/voice.js",
+ "js/pad.js",
  "js/menu.js",
  "js/court.js",
  "js/party.js",

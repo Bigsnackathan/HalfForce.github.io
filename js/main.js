@@ -1,13 +1,13 @@
 /* HALF FORCE — boot: renderer, light, the yard, and a player who can walk it on desktop, phone or in VR. */
 (function () {
-  const VERSION = '0.23.0';
+  const VERSION = '0.24.0';
   const TEST = DEV && location.search.includes('test');
   const $ = id => document.getElementById(id);
   const V3 = THREE.Vector3;
 
   /* ---------- renderer, scene, light ---------- */
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: TEST });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  let sharp = Math.min(devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.6 : 2); renderer.setPixelRatio(sharp);
   renderer.setSize(innerWidth, innerHeight);
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
@@ -17,7 +17,8 @@
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xc4d2df, 70, 520);
-  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, .05, 1200);
+  const wide = () => { const a = innerWidth / innerHeight; return Math.max(70, Math.min(98, 2 * Math.atan(Math.tan(27 * Math.PI / 180) / a) * 180 / Math.PI)); };   // (held upright a phone sees too little to the sides: it gets a taller view)
+  const camera = new THREE.PerspectiveCamera(wide(), innerWidth / innerHeight, .05, 1200);
   const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
   const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x7d6a52, .28); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff0dc, 1.6);
@@ -59,35 +60,15 @@
   addEventListener('keydown', e => { if (e.repeat && !keys[e.code]) return; keys[e.code] = true; if (e.code === 'Space' && started) e.preventDefault(); });
   addEventListener('keyup', e => { keys[e.code] = false; });
   const el = renderer.domElement;
-  el.addEventListener('click', () => { if (started && !renderer.xr.isPresenting && !touchMode && el.requestPointerLock) el.requestPointerLock(); });
+  el.addEventListener('click', () => { if (started && !renderer.xr.isPresenting && !touching() && el.requestPointerLock) el.requestPointerLock(); });
   addEventListener('mousemove', e => {
     if (document.pointerLockElement !== el) return;
     P.yaw -= e.movementX * .0022; P.pitch = THREE.MathUtils.clamp(P.pitch - e.movementY * .0022, -1.45, 1.45);
   });
 
-  // phone: left half is a move stick, right half drags the view, a quick tap on the right jumps
-  let touchMode = false; const stick = { id: null, x0: 0, y0: 0, x: 0, y: 0 }, look = { id: null, x: 0, y: 0, t: 0 };
-  el.addEventListener('touchstart', e => {
-    touchMode = true;
-    for (const t of e.changedTouches) {
-      if (t.clientX < innerWidth / 2 && stick.id === null) Object.assign(stick, { id: t.identifier, x0: t.clientX, y0: t.clientY, x: 0, y: 0 });
-      else if (look.id === null) Object.assign(look, { id: t.identifier, x: t.clientX, y: t.clientY, t: performance.now(), moved: 0 });
-    }
-    e.preventDefault();
-  }, { passive: false });
-  el.addEventListener('touchmove', e => {
-    for (const t of e.changedTouches) {
-      if (t.identifier === stick.id) { stick.x = THREE.MathUtils.clamp((t.clientX - stick.x0) / 60, -1, 1); stick.y = THREE.MathUtils.clamp((t.clientY - stick.y0) / 60, -1, 1); }
-      if (t.identifier === look.id) { const dx = t.clientX - look.x, dy = t.clientY - look.y; look.moved += Math.abs(dx) + Math.abs(dy); P.yaw -= dx * .005; P.pitch = THREE.MathUtils.clamp(P.pitch - dy * .005, -1.45, 1.45); look.x = t.clientX; look.y = t.clientY; }
-    }
-    e.preventDefault();
-  }, { passive: false });
-  el.addEventListener('touchend', e => {
-    for (const t of e.changedTouches) {
-      if (t.identifier === stick.id) { stick.id = null; stick.x = stick.y = 0; }
-      if (t.identifier === look.id) { if (look.moved < 12 && performance.now() - look.t < 250) jump(); look.id = null; }
-    }
-  });
+  /* A phone or a tablet: pad.js. PHONE: no mouse here; HEADSET: a browser inside a headset, where Play means VR. */
+  const HEADSET = /OculusBrowser|Quest|PicoBrowser|Pico |Wolvic|VIVE/i.test(navigator.userAgent), PHONE = !HEADSET && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+  let pad = null; const touching = () => !!pad && pad.S.on;
   function jump() { if (POW.fly) return; if (P.onGround) { P.vy = 4.2 * POW.jump * Math.sqrt(POW.size); P.onGround = false; } }
 
   const push = new V3(); let held = false;   // what others do to you: a shove that wears off
@@ -97,10 +78,10 @@
     let f = 0, s = 0;
     if (keys.KeyW || keys.ArrowUp) f += 1; if (keys.KeyS || keys.ArrowDown) f -= 1;
     if (keys.KeyD || keys.ArrowRight) s += 1; if (keys.KeyA || keys.ArrowLeft) s -= 1;
-    f -= stick.y; s += stick.x;
+    if (pad) { pad.refresh(); f -= pad.S.y; s += pad.S.x; }
     if (keys.Space) jump();
     const len = Math.hypot(f, s); if (len > 1) { f /= len; s /= len; }
-    const sp = ((keys.ShiftLeft || keys.ShiftRight || Math.hypot(stick.x, stick.y) > .95) ? RUN : WALK) * POW.speed * Math.sqrt(POW.size);
+    const sp = ((keys.ShiftLeft || keys.ShiftRight || (pad && Math.hypot(pad.S.x, pad.S.y) > .95)) ? RUN : WALK) * POW.speed * Math.sqrt(POW.size);
     const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
     P.pos.x += (fx * f + rx * s) * sp * dt; P.pos.z += (fz * f + rz * s) * sp * dt;
     if (dt > 0 && push.lengthSq() > 1e-4) { const n = Math.ceil(push.length() * dt / .12); for (let i = 0; i < n; i++) { P.pos.x += push.x * dt / n; P.pos.z += push.z * dt / n; world.collide(P.pos, R * Math.min(2.2, POW.size), H * POW.size); } push.multiplyScalar(Math.exp(-dt * (held ? 0 : P.onGround ? 5 : .6))); } held = false;
@@ -326,7 +307,7 @@
   // procedural effects: impacts, droplets, marks on the yard, the bodies and the sword (js/fx/)
   const fx = makeFX({ scene, renderer, world, phys, dummy, sword, avatar, gait, desktop: () => !(renderer.xr.isPresenting || (DEV && window.__hfForceVR)) });
   renderer.xr.addEventListener('sessionstart', () => fx.setQuality('vr'));
-  renderer.xr.addEventListener('sessionend', () => fx.setQuality('desktop'));
+  renderer.xr.addEventListener('sessionend', () => fx.setQuality(PHONE ? 'vr' : 'desktop')); if (PHONE) fx.setQuality('vr');
   function setHandBody(b, p, dt) {
     if (!p) { b.position.set(0, -50, 0); b.velocity.set(0, 0, 0); return; }
     if (dt > 0 && b.position.y > -40) b.velocity.set((p.x - b.position.x) / dt, (p.y - b.position.y) / dt, (p.z - b.position.z) / dt); else b.velocity.set(0, 0, 0);
@@ -344,10 +325,10 @@
   function note(f, len, vol, type, att, delay) { const a = actx; if (!a) return; const t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain(); o.type = type || 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + (att || .01)); g.gain.exponentialRampToValueAtTime(.0005, t + len); o.connect(g).connect(a.out); o.start(t); o.stop(t + len + .02); }
   const inVR = () => renderer.xr.isPresenting || !!(DEV && window.__hfForceVR), wardrobe = WEAR.wardrobe(scene, avatar);
   function setting(k, v) { const s = BANK.S.set; if (k) { s[k] = v; BANK.save(); } if (actx) actx.out.gain.value = Math.pow(s.vol / 8, 1.6); fx.ps.amount = s.blood; if (sun.castShadow !== s.shade) { sun.castShadow = s.shade; renderer.shadowMap.needsUpdate = true; } }
-  const menu = makeMenu({ party: () => party, voice: () => voice, scene, avatar, renderer, state: () => ({ vr: inVR(), eye: inVR() ? eye : camera.position, level: realm.level }), act(what, v) {
+  const menu = makeMenu({ touch: () => touching(), canVR: () => canVR && !inVR(), party: () => party, voice: () => voice, scene, avatar, renderer, state: () => ({ vr: inVR(), eye: inVR() ? eye : camera.position, level: realm.level }), act(what, v) {
     const S = BANK.S; if (what === 'tick') { metalFX(.12, 2600, .015); return; } if (what === 'tap') { buzz(bySide('left'), .5, 30); buzz(bySide('right'), .5, 30); return; }
-    if (what === 'click') { metalFX(.35, 1700, .03); buzz(bySide('right'), .35, 18); return; } if (what === 'opened') { sound.take(); for (const k in keys) keys[k] = false; gunTrig = 0; if (document.pointerLockElement) document.exitPointerLock(); return; } if (what === 'closed') { if (!inVR() && started && !touchMode && el.requestPointerLock) try { const p = el.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} return; }
-    if (what === 'no') { sound.no(); return; } if (what === 'named') { sound.coin('o'); court.apply(); return; }
+    if (what === 'click') { metalFX(.35, 1700, .03); buzz(bySide('right'), .35, 18); return; } if (what === 'opened' || what === 'closed') { $('burger').textContent = what === 'opened' ? '✕' : '☰'; document.body.classList.toggle('menued', what === 'opened'); } if (what === 'opened') { sound.take(); for (const k in keys) keys[k] = false; gunTrig = 0; if (document.pointerLockElement) document.exitPointerLock(); return; } if (what === 'closed') { if (!inVR() && started && !touching() && el.requestPointerLock) try { const p = el.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} return; }
+    if (what === 'vr') { enterVR().then(ok => { if (!ok) sound.no(); }); return; } if (what === 'no') { sound.no(); return; } if (what === 'named') { sound.coin('o'); court.apply(); return; }
     if (what === 'crowned') { court.crownHim(); court.apply(); menu.page('crown', 'pow'); menu.set(false); court.enter(); return; }
     if (what === 'gun') { if (v && !ARSENAL.has(S, v)) return; S.gun = v; if (v) S.sidearm = true; BANK.save(); sidearm(); sound.take(); return; }
     if (OWNER.on) {   // (nothing below answers to anyone else)
@@ -373,16 +354,16 @@
     if (dummy.mode === 'stand') dummy.toRagdoll(f); const v = what === 'launch' ? [f.x * 5, 9, f.z * 5] : [f.x * 1.5, 3, f.z * 1.5]; for (const p of dummy.pieces) { p.body.wakeUp(); p.body.velocity.set(v[0] + Math.random(), v[1] + Math.random(), v[2] + Math.random()); }
   }
   const court = makeCourt({ scene, camera, avatar, renderer, snd: sound, vr: inVR, third: () => third && !inVR(), eye: () => inVR() ? eye : camera.position, changed: () => { sword.power = POW.dmg; if (fitted !== POW.size) { fitted = POW.size; realm.arm(); for (const b of handBodies) { b.shapes[0].radius = .05 * fitted; b.shapes[0].updateBoundingSphereRadius(); b.updateBoundingRadius(); } camera.near = Math.min(baseNear, .05 * fitted); camera.updateProjectionMatrix(); } if (!POW.fly && !inVR()) P.onGround = false; } }); let fitted = 1; const baseNear = camera.near;
-  const realm = makeRealm({ court: () => court, scene, camera, rig, renderer, market, bank: BANK, dummy, rip, avatar, sword, gun, props, wardrobe, sun, sunDir: map.sunDir, yard: yardObjs, P, ape, snd: sound, buzz: ripBuzz, vr: inVR, started: () => started, menu, reset: () => { if (party.live) return; dummy.reset(); rip.clear(); }, party: () => party, gate: new V3(0, .85, map.bounds.Z - .15), armed: () => fx.emit({ type: 'redress', obj: sword.obj }) });
+  const realm = makeRealm({ touch: () => touching(), court: () => court, scene, camera, rig, renderer, market, bank: BANK, dummy, rip, avatar, sword, gun, props, wardrobe, sun, sunDir: map.sunDir, yard: yardObjs, P, ape, snd: sound, buzz: ripBuzz, vr: inVR, started: () => started, menu, reset: () => { if (party.live) return; dummy.reset(); rip.clear(); }, party: () => party, gate: new V3(0, .85, map.bounds.Z - .15), armed: () => fx.emit({ type: 'redress', obj: sword.obj }) });
   sidearm(); setting();
   /* ---------- other people (party.js) ---------- */
   // voices, and what the walls do to them
   const voice = makeVoice({ ctx: () => actx, world, eye: () => inVR() ? eye : camera.position, look: () => { camera.updateMatrixWorld(); return camera.getWorldQuaternion(ears); }, vr: inVR, net: () => party.net, get foes() { return party.foes; }, set: () => BANK.S.set, save: () => BANK.save(), dead: () => party.dead, level: () => realm.level, typing: () => !!menu.typing, changed: q => { menu.redraw(); micSign(); if (!q) party.tell(); } }), ears = new THREE.Quaternion();
   let signed = ''; function micSign() {   // what the microphone is doing, in words
-    const m = voice.mic, on = BANK.S.set.mic, bad = on && voice.why(), t = $('voice'), room = !!party.net.room, k = [on, m.state, voice.live(), m.talk > 0, room, inVR(), BANK.S.set.ptt].join(); if (k === signed) return; signed = k; t.textContent = bad || (on ? m.state === 'asking' ? 'ASKING FOR THE MICROPHONE…' : 'VOICE CHAT: ON' : 'VOICE CHAT: OFF'); t.classList.toggle('on', on && !bad); t.classList.toggle('bad', !!bad);
-    const e = $('mic'); e.classList.toggle('gone', !room || inVR()); e.classList.toggle('live', m.talk > 0); e.classList.toggle('off', !on || !!bad || !m.track); e.lastElementChild.textContent = bad || (!on || !m.track ? 'Voice off (B)' : BANK.S.set.ptt ? voice.live() ? 'Talking' : 'Hold B to talk' : 'Voice on (B)');
+    const m = voice.mic, on = BANK.S.set.mic, bad = on && voice.why() , room = !!party.net.room, k = [on, m.state, voice.live(), m.talk > 0, room, inVR(), BANK.S.set.ptt].join(); if (k === signed) return; signed = k;
+    const e = $('mic'); e.classList.toggle('gone', !room || inVR()); e.classList.toggle('live', m.talk > 0); e.classList.toggle('off', !on || !!bad || !m.track); e.lastElementChild.textContent = bad || (!on || !m.track ? 'Voice off (B)' : BANK.S.set.ptt ? voice.live() ? 'Talking' : touching() ? 'Hold VOICE to talk' : 'Hold B to talk' : touching() ? 'Voice on' : 'Voice on (B)');
   }
-  $('voice').onclick = () => { audio(); voice.on(!BANK.S.set.mic); }; setTimeout(micSign, 0);
+  setTimeout(micSign, 0);
   party = makeParty({ voice: () => voice, scene, camera, renderer, world, phys, dummy, props, sword, gun, avatar, fx, market, bank: BANK, snd: sound, buzz: ripBuzz, vr: inVR, started: () => started, drawing: () => !!drawT, eye: () => inVR() ? eye : camera.position, realm: () => realm, court: () => court, menu: () => menu, put: (p, y) => { push.set(0, 0, 0); lastBody.y = -50; realm.put(p, y); if (!inVR()) gait.reset(); }, fresh: () => { dummy.reset(); rip.clear(); },
     shove: v => { if (inVR()) { ape.S.vel.add(v); if (ape.S.vel.length() > 16) ape.S.vel.setLength(16); } else { push.x += v.x; push.z += v.z; if (v.y > .3) { P.vy = Math.max(P.vy, 0) + v.y; P.onGround = false; } } }, vault: v => { if (inVR()) ape.S.vel.add(v); },
     hold: d => { const v = d.clone().multiplyScalar(9); if (v.length() > 9) v.setLength(9); if (inVR()) ape.S.vel.copy(v); else { held = true; push.set(v.x, 0, v.z); P.vy = v.y; P.onGround = false; } },
@@ -397,7 +378,7 @@
   const TOLD = { old: ['An old save', 'the coins in it have been spent already'], broken: ['Save repaired', 'it had been changed: the last good one is back'], unsigned: ['Not his to give', 'items without Ali’s seal were taken out'] };
   const arrive = () => { if (roomWaiting) { party.net.join(roomWaiting); roomWaiting = null; } const n = TOLD[BANK.news]; if (n) setTimeout(() => court.say(n[0], n[1], false, 5), 700); if (OWNER.on) setTimeout(() => court.enter(), 350); if (waiting) { const p = waiting; waiting = null; setTimeout(() => court.open(p), OWNER.on ? 5200 : 900); } };
   // the purses, and a way into the menu without a keyboard
-  const purse = $('purse'), pn = {}; for (const k of ['o', 'k']) { const c = BANK.icon(k); purse.appendChild(c); pn[k] = purse.appendChild(document.createElement('b')); } const fill = S => { pn.o.textContent = S.o; pn.k.textContent = S.k; }; fill(BANK.S); BANK.on(fill); $('burger').onclick = e => { e.stopPropagation(); menu.toggle(); };
+  const purse = $('purse'), pn = {}; for (const k of ['o', 'k']) { const c = BANK.icon(k); purse.appendChild(c); pn[k] = purse.appendChild(document.createElement('b')); } const fill = S => { pn.o.textContent = S.o; pn.k.textContent = S.k; }; fill(BANK.S); BANK.on(fill); $('burger').onclick = e => { e.stopPropagation(); if (pad) pad.still(); menu.toggle(); };
   /* Desktop, empty-handed: left click punches, one fist then the other. */
   let punch = null, fist = 1; const PUNCH = .34;
   function punchStart() { if (punch && punch.t < .2) return; fist = 1 - fist; punch = { t: 0, i: fist, hit: false }; }
@@ -431,7 +412,7 @@
      left hand does the same things to the same parts as in VR; this only moves it. */
   let clickAte = false, gunJob = null, gunTrig = 0, gunADS = 0, gunAds = false;
   addEventListener('mouseup', e => { if (e.button === 0) gunTrig = 0; if (e.button === 2) gunAds = false; }); el.addEventListener('contextmenu', e => e.preventDefault());
-  el.addEventListener('mousedown', e => { if (started && menu.open) { menu.set(false); return; } if (party.dead) { clickAte = true; return; } if (started && e.button === 0 && realm.hot && !renderer.xr.isPresenting) { realm.use(); clickAte = true; return; } clickAte = false; if (started && e.button === 0 && gun.S.where !== 'hand' && sword.S.state !== 'held' && !props.held[1] && !ripT && !touchMode && document.pointerLockElement === el) punchStart(); if (!started || gun.S.where !== 'hand') return; if (e.button === 0) { if (gun.wheel && gun.wheel.want) six.more = Math.min(6, six.more + 1); else gunTrig = 1; } if (e.button === 2) gunAds = true; });
+  el.addEventListener('mousedown', e => { if (started && menu.open) { menu.set(false); return; } if (party.dead) { clickAte = true; return; } if (started && e.button === 0 && realm.hot && !renderer.xr.isPresenting) { realm.use(); clickAte = true; return; } clickAte = false; if (started && e.button === 0 && gun.S.where !== 'hand' && sword.S.state !== 'held' && !props.held[1] && !ripT && (touching() || document.pointerLockElement === el)) punchStart(); if (!started || gun.S.where !== 'hand') return; if (e.button === 0) { if (gun.wheel && gun.wheel.want) six.more = Math.min(6, six.more + 1); else gunTrig = 1; } if (e.button === 2) gunAds = true; });
   function gunToggle() {
     gunJob = null; const S = gun.S; if (S.where === 'hand') { S.role = null; S.pos.copy(gun.hipPos(gun.HOLSTER)); gun.letGo(S.main); return; }
     if (sword.S.state === 'held') { swingT = -1; sword.desktopToggle(avatar.torsoPos, avatar.torsoQuat); } ripT = null; props.release(0); props.release(1);
@@ -476,7 +457,7 @@
       else { const t = J.t / .26; left = { pos: g2w(W.middle().add(new V3(-.03, .07 - .13 * ease(t), .01))), quat: lq, trig: 0 }; if (t > .4 && !J.in) { J.in = true; W.spin(1); } if (t >= 1) six.job = null; } S.role = null; }
     else if (open) { six.again = false; S.role = null; left = { pos: g2w(rest), quat: lq, trig: 0 }; }
     else { if (W.open === 0) { if (!S.role) { S.role = 'steady'; S.other = 0; S.from = new V3(); S.x0 = 0; } } else S.role = null; left = { pos: g2w(new V3(-.01, -.012, -.02)), quat: lq, trig: 0 }; }
-    hint(open ? 'CLICK: load one  ·  C: spin  ·  hold RIGHT CLICK: tip out the empties  ·  R: snap it shut' : ''); return [left, right];
+    hint(open ? touching() ? 'Load one at a time, or hold AIM to tip out the empties' : 'CLICK: load one  ·  C: spin  ·  hold RIGHT CLICK: tip out the empties  ·  R: snap it shut' : ''); return [left, right];
   }
   /* What the pistol does to the rest of the game: sound, buzz, sparks, holes. */
   function gunEvent(ev) {
@@ -596,16 +577,22 @@
     dummy.reset(); dummy.events.length = 0; rip.clear(); fx.cleanBodies(); fx.ps.clear(); fx.env.clear(); slow = 0;
   }
   if (map.ready && !(DEV && window.__hfNoWarm)) map.ready = map.ready.then(() => new Promise(r => setTimeout(() => { warmUp(); r(); }, 0)));
-  (map.ready || Promise.resolve()).then(() => { playBtn.disabled = false; playBtn.textContent = 'TRAINING'; if (DEV) window.__hfReady = true; });
-  $('play').onclick = () => { start(); $('purse').classList.remove('gone'); $('burger').classList.remove('gone'); audio(); arrive(); if (!('ontouchstart' in window) && el.requestPointerLock) el.requestPointerLock(); };
-  const vrBtn = $('vr');
-  if (navigator.xr && navigator.xr.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then(ok => { if (ok) vrBtn.classList.remove('gone'); }).catch(() => {});
-  vrBtn.onclick = async () => {
-    try {
-      const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
-      start();
+  (map.ready || Promise.resolve()).then(() => { playBtn.disabled = false; playBtn.textContent = 'PLAY'; if (DEV) window.__hfReady = true; });
+  /* One button. In a headset it goes into VR; on a phone it fills the screen, sideways where the phone allows it; on a
+     computer it takes the mouse. (VR from a computer: the menu's Controls page.) */
+  let canVR = false; if (navigator.xr && navigator.xr.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then(ok => { canVR = !!ok; menu.redraw(); }).catch(() => {});
+  function flat() {
+    start(); $('purse').classList.remove('gone'); $('burger').classList.remove('gone'); audio(); arrive();
+    if (PHONE) { pad.arm(true); const d = document.documentElement; if (d.requestFullscreen && !document.fullscreenElement) d.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {}); if (innerHeight > innerWidth) { $('turn').classList.remove('gone'); setTimeout(() => $('turn').classList.add('gone'), 4500); } }
+    else if (!touching() && el.requestPointerLock) try { const p = el.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  }
+  $('play').onclick = async () => { if (started) return; if (HEADSET && navigator.xr) { playBtn.disabled = true; const ok = await enterVR(); playBtn.disabled = false; if (ok) return; } flat(); };
+  async function enterVR() {
+    let s = null; try {
+      s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
+      const first = !started; menu.set(false); start(); $('purse').classList.remove('gone'); $('burger').classList.remove('gone');
       // stand where the desktop player stood, facing the same way; gravity settles the body onto the ground
-      audio(); arrive();
+      audio(); if (first) arrive();
       rig.position.set(P.pos.x, P.pos.y - .5, P.pos.z); rig.rotation.set(0, P.yaw, 0);
       camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0);
       await renderer.xr.setSession(s); eyeCal.n = 0; eyeCal.E = 0;
@@ -614,11 +601,11 @@
       ape.reset(rig); avatar.setHeadVisible(false); setThird(false);
       s.addEventListener('end', () => {
         camera.getWorldPosition(head); P.pos.set(head.x, rig.position.y, head.z);
-        rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0);
-      });
-    } catch (e) { console.warn('VR failed', e); }
-  };
-  addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+        rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); camera.aspect = innerWidth / innerHeight; camera.fov = baseFov = wide(); camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight);
+      }); return true;
+    } catch (e) { console.warn('VR failed', e); if (s) try { s.end(); } catch (e2) {} return false; }
+  }
+  addEventListener('resize', () => { if (renderer.xr.isPresenting) return; camera.aspect = innerWidth / innerHeight; camera.fov = baseFov = wide(); camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
   $('ver').textContent = 'v' + VERSION;
 
   // your size in VR: the rig itself grows, about the spot you stand on
@@ -631,6 +618,13 @@
   function faces(dt) {
     avatar.mk.face.update(dt, { talk: voice.mic.talk > 0 ? voice.mic.level : -1 }); if (dummy.mode !== 'gone') dummy.mk.face.update(dt, { dead: party.live || dummy.blood >= 1 || (dummy.mode !== 'stand' && !!realm.life && realm.life.dead), out: dummy.mode !== 'stand' });
   }
+
+  /* ---------- thumbs (pad.js) ---------- */
+  const reach = () => { if (realm.level !== 'yard' || party.live || dummy.mode === 'gone') return false; const f = camera.getWorldDirection(padV), e = camera.position; for (const p of dummy.pieces) { const q = p.obj.position, x = q.x - e.x, y = q.y - e.y, z = q.z - e.z, d = Math.hypot(x, y, z); if (d < 1.8 && (x * f.x + y * f.y + z * f.z) / d > .72) return true; } return false; }, padV = new V3(); let near = false, nearT = 0;
+  pad = makePad({ el, phone: PHONE, look: (dx, dy) => { const k = (.0026 + .0007 * BANK.S.set.look) * (gunADS > .5 ? .5 * camera.fov / baseFov : 1); P.yaw -= dx * k; P.pitch = THREE.MathUtils.clamp(P.pitch - dy * k, -1.45, 1.45); }, jump: on => { keys.Space = on; if (on) jump(); },
+    state: () => { const W = gun.wheel, g = gun.S.where === 'hand', t = performance.now(); if (t - nearT > 120) { nearT = t; near = started && reach(); } return { play: started && !menu.open && !renderer.xr.isPresenting && !party.dead, gun: g, wheel: !!W, out: !!(W && W.want), sword: sword.S.state === 'held', held: !!(props.held[1] || party.grabs[1] || rip.gutHeld(1)), hot: !!realm.hot, near: near || !!(ripT && !ripT.end), fly: POW.fly, belt: g || !!BANK.S.sidearm, third, room: !!party.net.room, voice: voice.live() }; } });
+  // a slow phone gets a softer picture rather than a slow one
+  let lag = 0, lagN = 0; function ease(dt) { if (!PHONE || !started || document.hidden) return; lag += dt; if (++lagN < 90) return; const m = lag / lagN; lag = lagN = 0; if (m > .0245 && sharp > .8) { sharp = Math.max(.8, sharp * .86); renderer.setPixelRatio(sharp); } }
 
   /* ---------- loop ---------- */
   let last = performance.now(), scoped = false;
@@ -735,15 +729,15 @@
     const g = a.createGain(); g.gain.value = .7 * vol; src.connect(f).connect(g).connect(a.out); src.start();
   }
   if (!TEST) renderer.setAnimationLoop(now => {
-    const dt = Math.min(.05, (now - last) / 1000); last = now;
-    const P0 = DEV && window.__prof ? performance.now() : 0;
+    const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now;   // (the first frame's clock can run behind the loading)
+    ease(dt); const P0 = DEV && window.__prof ? performance.now() : 0;
     frame(dt);
     if (P0) { const P1 = performance.now(); renderer.render(scene, camera); window.__prof.push([P1 - P0, performance.now() - P1, renderer.info.render.calls, renderer.info.render.triangles]); }
     else renderer.render(scene, camera);
   });
 
   // test hooks
-  if (DEV) window.__hf = { gun, gunToggle, set gunTrig(v) { gunTrig = v; }, set gunAds(v) { gunAds = v; }, get gunJob() { return gunJob; }, props, rip, ripStart, bellPost, handBodies, bodyBody,
+  if (DEV) window.__hf = { get pad() { return pad; }, get keys2() { return keys; }, gun, gunToggle, set gunTrig(v) { gunTrig = v; }, set gunAds(v) { gunAds = v; }, get gunJob() { return gunJob; }, props, rip, ripStart, bellPost, handBodies, bodyBody,
     VERSION, fx, scene, camera, renderer, world, map, P, rig, keys, frame, start, ctrl, moveVR, ape, avatar, phys, sword, dummy, gait, ring, swing: () => { swingT = 0; }, get swordTargets() { return swordTargets; }, voice, get actx() { return actx; }, audio, setThird, party, push, court, market, realm, menu, wardrobe, handVR: () => handVR, setting,
     render: () => renderer.render(scene, camera),
     advance: s => { for (let t = 0; t < s; t += 1 / 60) frame(1 / 60); },

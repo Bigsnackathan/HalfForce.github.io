@@ -30,7 +30,7 @@ function makeRealm(o) {   // o: { scene, camera, rig, renderer, market, bank, du
   /* ---------- the counters ---------- */
   const gate = { kind: 'gate', to: 'market', pos: o.gate.clone(), r: .7, top: o.gate.clone().setY(1.55) }; let hot = null, prize = null, tried = null, deny = 0;
   const spots = () => level === 'yard' ? [gate] : prize ? [prize].concat(M.spots.filter(s => s.kind !== 'crate')) : M.job ? M.spots.filter(s => s.kind !== 'crate') : M.spots;
-  const how = () => o.vr() ? 'Squeeze' : 'E';
+  const how = () => o.vr() ? 'Squeeze' : o.touch() ? 'USE' : 'E';
   function label(s) {
     const st = S(), key = [s.kind, s.i, s.id, s.to, st.o, st.k, st.on.hat, st.on.face, st.on.neck, st.on.back, o.vr(), prize && prize.key, deny > 0].join();
     plaque(key, g => {
